@@ -239,8 +239,8 @@
           'agentflow.repositories': repositories
         },
         productConfiguration: {
-          nameShort: 'LoopForge VS Code',
-          nameLong: 'LoopForge VS Code',
+          nameShort: 'CtcHarness',
+          nameLong: 'CtcHarness',
           applicationName: 'agentflow-vscode',
           dataFolderName: '.agentflow-vscode',
           version: '1.91.1',
