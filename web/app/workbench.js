@@ -731,6 +731,7 @@ function credentialRowHTML(kind,user){
 const GIT_ADD_OPTIONS=[
   {id:'gitToken',name:'GitHub',logo:'github',monochrome:true},
   {id:'gitlab',name:'GitLab',logo:'gitlab',monochrome:true},
+  {id:'codeup',name:'Codeup（云效）',icon:'globe'},
   {id:'github',name:'GitHub Enterprise',logo:'github',monochrome:true},
   {id:'other',name:'其他 Git',icon:'globe'},
   {id:'gitSshKey',name:'Git SSH',icon:'key'},

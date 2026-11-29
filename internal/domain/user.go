@@ -80,6 +80,7 @@ type GitSSHKey struct {
 const (
 	GitPlatformGitHub = "github"
 	GitPlatformGitLab = "gitlab"
+	GitPlatformCodeup = "codeup"
 	GitPlatformOther  = "other"
 )
 
@@ -157,10 +158,10 @@ type GitHTTPExecutionCredential struct {
 	ExpiresAt time.Time `json:"expiresAt,omitempty"`
 }
 
-// NormalizeGitPlatform reports ok=false for a platform outside the three kinds.
+// NormalizeGitPlatform reports ok=false for a platform outside the supported kinds.
 func NormalizeGitPlatform(raw string) (string, bool) {
 	switch p := strings.ToLower(strings.TrimSpace(raw)); p {
-	case GitPlatformGitHub, GitPlatformGitLab, GitPlatformOther:
+	case GitPlatformGitHub, GitPlatformGitLab, GitPlatformCodeup, GitPlatformOther:
 		return p, true
 	default:
 		return "", false

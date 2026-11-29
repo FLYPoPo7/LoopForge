@@ -1,6 +1,8 @@
-const GIT_HTTP_PLATFORMS = [['github', 'GitHub / GitHub Enterprise'], ['gitlab', 'GitLab'], ['other', '其他平台']];
+const GIT_HTTP_PLATFORMS = [['github', 'GitHub / GitHub Enterprise'], ['gitlab', 'GitLab'], ['codeup', 'Codeup（云效）'], ['other', '其他平台']];
+const GIT_HTTP_DEFAULT_HOSTS = {github:'github.com', gitlab:'gitlab.com', codeup:'codeup.aliyun.com'};
 
 function gitHTTPDefaultUsername(platform) {
+  if (platform === 'codeup') return '';
   return platform === 'gitlab' ? 'oauth2' : 'x-access-token';
 }
 
@@ -76,6 +78,8 @@ function openGitHTTPCredentials(options = {}) {
   repoURL.required = true;
   const field = key => form.elements.namedItem(key);
   const [instance, host, platform, name, username, token] = ['instance', 'host', 'platform', 'name', 'username', 'token'].map(field);
+  const platformHint = dialog.querySelector('#gitHTTPCredentialPlatformHint');
+  const originalPlatformHint = platformHint.textContent;
   const instanceField = instance.closest('.credential-field');
   const manualFields = [host, platform, name, username].map(input => input.closest('.credential-field'));
   const submit = form.querySelector('button[type="submit"]');
@@ -83,7 +87,6 @@ function openGitHTTPCredentials(options = {}) {
   name.maxLength = 80;
   username.maxLength = 128;
   token.maxLength = 4096;
-  host.required = true;
 
   function setStatus(message = '', error = false) {
     status.textContent = message;
@@ -102,7 +105,7 @@ function openGitHTTPCredentials(options = {}) {
       const id = escapeHTML(cred.id);
       const verify = cred.host.startsWith('http://')
         ? `<button type="button" class="credential-btn ghost" data-http-cred-verify="${id}">${lfT('检查仓库访问', 'Check repository access')}</button>`
-        : cred.platform !== 'other' || cred.managed ? `<button type="button" class="credential-btn ghost" data-http-cred-verify="${id}">校验令牌</button>` : '';
+        : cred.platform !== 'other' || cred.managed ? `<button type="button" class="credential-btn ghost" data-http-cred-verify="${id}">${cred.platform === 'codeup' ? '校验 API 身份' : '校验令牌'}</button>` : '';
       const actions = cred.managed
         ? verify
         : deleting === cred.id
@@ -123,11 +126,13 @@ function openGitHTTPCredentials(options = {}) {
     form.querySelector('h3').textContent = cred ? '编辑令牌' : '添加令牌';
     const choices = cred ? [] : instances.filter(item =>
       (!options.platform || item.platform === options.platform) && !creds.some(saved => saved.host === item.host));
+    const initialDefaultHost = defaultHostFor(cred?.platform || options.platform || 'github');
     instanceField.hidden = !choices.length;
     instance.innerHTML = choices.length ? `
       <option value="" disabled selected>${lfT('选择实例', 'Select an instance')}</option>
       ${choices.map(item => `<option value="${escapeHTML(item.host)}">${escapeHTML(item.host)}</option>`).join('')}
-      <option value="@manual">${lfT('手动输入 HTTPS 主机', 'Enter an HTTPS host')}</option>` : '';
+      <option value="@manual">${initialDefaultHost ? lfT('默认 / 自定义主机', 'Default / custom host') : lfT('手动输入 HTTPS 主机', 'Enter an HTTPS host')}</option>` : '';
+    if (choices.length && initialDefaultHost) instance.value = '@manual';
     updateInstanceFields();
     host.value = cred?.host || '';
     host.readOnly = !!cred;
@@ -135,7 +140,7 @@ function openGitHTTPCredentials(options = {}) {
     name.value = cred?.name || '';
     name.placeholder = '例如 公司 GitLab';
     username.value = cred?.username || '';
-    username.placeholder = gitHTTPDefaultUsername(platform.value);
+    updatePlatformFields();
     token.required = !cred;
     token.placeholder = cred ? '留空保留现有令牌' : '粘贴个人访问令牌';
     (cred ? name : instanceField.hidden ? host : instance).focus();
@@ -144,10 +149,32 @@ function openGitHTTPCredentials(options = {}) {
   function updateInstanceFields() {
     const manual = instanceField.hidden || instance.value === '@manual';
     manualFields.forEach(label => { label.hidden = !manual; });
-    if (!manual && instance.value.startsWith('http://')) username.closest('.credential-field').hidden = false;
-    host.required = manual;
+    const selected = instances.find(item => item.host === instance.value);
+    if (!manual && (instance.value.startsWith('http://') || selected?.platform === 'codeup')) username.closest('.credential-field').hidden = false;
+    updatePlatformFields(selected?.platform || platform.value);
     instance.required = !instanceField.hidden;
     submit.disabled = busy || (!manual && !instance.value);
+  }
+
+  function defaultHostFor(value) {
+    // The github menu entry is Enterprise; public GitHub uses its own wizard.
+    return value === 'github' && options.platform === 'github' ? '' : GIT_HTTP_DEFAULT_HOSTS[value] || '';
+  }
+
+  function updatePlatformFields(value = platform.value) {
+    const codeup = value === 'codeup';
+    const defaultHost = editing ? '' : defaultHostFor(value);
+    host.required = (instanceField.hidden || instance.value === '@manual') && !defaultHost;
+    host.closest('.credential-field').querySelector('span').textContent = defaultHost ? 'Git 主机（选填）' : 'Git 主机';
+    host.placeholder = defaultHost || (codeup ? 'codeup.aliyun.com' : 'github.com 或 gitlab.example.org:8443');
+    const hostHint = dialog.querySelector('[data-credential-hint="host"]');
+    hostHint.hidden = codeup ? !!editing : !!defaultHost;
+    hostHint.textContent = codeup ? '默认 codeup.aliyun.com；其他实例填实际主机。' : '手动输入时填写 HTTPS 主机。HTTP 实例由平台管理员授权。';
+    platformHint.textContent = codeup ? '支持 Git 操作，暂不支持 MR。' : originalPlatformHint;
+    username.required = codeup;
+    username.closest('.credential-field').querySelector('span').textContent = codeup ? 'Codeup HTTPS 克隆账号' : 'Git 认证用户名（选填）';
+    username.placeholder = codeup ? 'Codeup HTTPS 克隆账号' : gitHTTPDefaultUsername(value);
+    dialog.querySelector('[data-credential-hint="username"]').textContent = codeup ? '填写克隆账号，不是令牌名称。' : 'Git 服务器要求指定用户名时填写。';
   }
 
   function closeForm() {
@@ -218,7 +245,9 @@ function openGitHTTPCredentials(options = {}) {
     try {
       const result = await api(`${endpoint}/${encodeURIComponent(cred.id)}/verify`, {method:'POST', silent:true, ...(body ? {body} : {})});
       if (result?.repositoryReadable) setStatus(lfT('仓库可读', 'Repository is readable'));
-      else if (result?.valid) setStatus(result.login ? `令牌有效，账号 ${result.login}` : '令牌有效');
+      else if (result?.valid) setStatus(cred.platform === 'codeup'
+        ? `API 身份有效，账号 ${result.login}`
+        : result.login ? `令牌有效，账号 ${result.login}` : '令牌有效');
       else setStatus(result?.error || '令牌校验未通过', true);
     } catch (error) {
       setStatus(error.message, true);
@@ -254,21 +283,23 @@ function openGitHTTPCredentials(options = {}) {
     if (editing) return;
     const scope = globalThis.LoopForgeGitHTTPSHost(host.value);
     if (scope === 'github.com') platform.value = 'github';
+    else if (scope === 'codeup.aliyun.com') platform.value = 'codeup';
     else if (/(^|\.)gitlab\./.test(scope)) platform.value = 'gitlab';
-    username.placeholder = gitHTTPDefaultUsername(platform.value);
+    updatePlatformFields();
     name.placeholder = scope || '例如 公司 GitLab';
   });
-  platform.addEventListener('change', () => { username.placeholder = gitHTTPDefaultUsername(platform.value); });
+  platform.addEventListener('change', () => updatePlatformFields());
   instance.addEventListener('change', updateInstanceFields);
   form.onsubmit = event => {
     event.preventDefault();
     if (submit.disabled) return;
     const selected = instanceField.hidden ? null : instances.find(item => item.host === instance.value);
+    const manualHost = host.value.trim() || (editing ? '' : defaultHostFor(platform.value));
     const body = selected ? {
       host:selected.host, platform:selected.platform, name:selected.host.slice(0, 80), token:token.value,
-      ...(selected.host.startsWith('http://') && username.value.trim() ? {username:username.value.trim()} : {}),
+      ...((selected.host.startsWith('http://') || selected.platform === 'codeup') && username.value.trim() ? {username:username.value.trim()} : {}),
     } : {
-      host:host.value, platform:platform.value, name:name.value.trim() || globalThis.LoopForgeGitHTTPSHost(host.value),
+      host:manualHost, platform:platform.value, name:name.value.trim() || globalThis.LoopForgeGitHTTPSHost(manualHost),
       username:username.value.trim() || (editing ? '' : gitHTTPDefaultUsername(platform.value)),
       token:token.value,
     };

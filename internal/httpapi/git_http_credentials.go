@@ -117,12 +117,18 @@ func (h *usersHandlers) gitHTTPCredentialFromInput(ctx context.Context, userID i
 	if endpoint.Scheme != "http" && strings.TrimSpace(input.Platform) != "" {
 		var ok bool
 		if platform, ok = domain.NormalizeGitPlatform(input.Platform); !ok {
-			return domain.GitHTTPCredentialSecret{}, errors.New("平台只能是 github、gitlab 或 other")
+			return domain.GitHTTPCredentialSecret{}, errors.New("平台只能是 github、gitlab、codeup 或 other")
 		}
+	}
+	if strings.EqualFold(strings.TrimSpace(input.Platform), domain.GitPlatformCodeup) && endpoint.Scheme != "https" {
+		return domain.GitHTTPCredentialSecret{}, errors.New("Codeup 凭据需要 HTTPS 主机")
 	}
 	username := strings.TrimSpace(input.Username)
 	if len(username) > 128 || strings.ContainsRune(username, ':') || strings.IndexFunc(username, unicode.IsControl) >= 0 {
 		return domain.GitHTTPCredentialSecret{}, errors.New("用户名不超过 128 个字符，且不能包含冒号或控制字符")
+	}
+	if platform == domain.GitPlatformCodeup && username == "" {
+		return domain.GitHTTPCredentialSecret{}, errors.New("请填写 Codeup HTTPS 克隆账号")
 	}
 	token := strings.TrimSpace(input.Token)
 	if len(token) > 4096 || strings.IndexFunc(token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
@@ -195,6 +201,9 @@ func (h *usersHandlers) verifyPlainGitRepository(ctx context.Context, cred domai
 func verifyGitHTTPToken(ctx context.Context, cred domain.GitHTTPCredentialSecret, client *http.Client) gitTokenVerifyResult {
 	if cred.Managed {
 		return verifyGongfengToken(ctx, cred.Token)
+	}
+	if cred.Platform == domain.GitPlatformCodeup {
+		return verifyCodeupToken(ctx, cred, client)
 	}
 	base := cred.APIBase()
 	if base == "" {
