@@ -135,7 +135,7 @@ func (h *agentToolGateway) recordConversationMRs(issueID string, delivered []del
 		if !ok {
 			continue
 		}
-		mr := domain.DeliveryMR{Repository: r.Repository, Project: project, IID: iid, URL: url, State: "opened", TargetBranch: r.TargetBranch}
+		mr := domain.DeliveryMR{Repository: r.Repository, Project: project, IID: iid, URL: url, State: "opened", TargetBranch: r.TargetBranch, SourceBranch: r.SourceBranch}
 		if repo, ok := repositoryForMRProject(repos, project); ok {
 			mr.RepositoryID = repo.ID
 			if mr.Repository == "" {
@@ -161,6 +161,8 @@ func (h *agentToolGateway) recordConversationMRs(issueID string, delivered []del
 		for _, mr := range mrs {
 			if !issue.HasDeliveryMR(mr.URL) {
 				list = append(list, mr)
+			} else {
+				fillCodeupDeliverySource(list, mr)
 			}
 		}
 		issue.SetDeliveryMRs(list)
@@ -183,6 +185,9 @@ func (h *agentToolGateway) recordConversationMRs(issueID string, delivered []del
 // repositoryForMRProject finds the registered repository a PR/MR project key
 // (team/repo, github:owner/repo) belongs to.
 func repositoryForMRProject(repos []domain.Repository, project string) (domain.Repository, bool) {
+	if r, ok := codeupRepositoryForMRProject(repos, project); ok {
+		return r, true
+	}
 	for _, r := range repos {
 		for _, raw := range []string{r.CloneURL, r.WebURL} {
 			if info, ok := domain.ParseRepositoryURL(raw); ok && strings.EqualFold(info.Project, project) {

@@ -170,7 +170,7 @@ function openGitHTTPCredentials(options = {}) {
     const hostHint = dialog.querySelector('[data-credential-hint="host"]');
     hostHint.hidden = codeup ? !!editing : !!defaultHost;
     hostHint.textContent = codeup ? '默认 codeup.aliyun.com；其他实例填实际主机。' : '手动输入时填写 HTTPS 主机。HTTP 实例由平台管理员授权。';
-    platformHint.textContent = codeup ? '支持 Git 操作，暂不支持 MR。' : originalPlatformHint;
+    platformHint.textContent = codeup ? '支持 Git 和对话创建 MR；合并状态请到 Codeup 查看。' : originalPlatformHint;
     username.required = codeup;
     username.closest('.credential-field').querySelector('span').textContent = codeup ? 'Codeup HTTPS 克隆账号' : 'Git 认证用户名（选填）';
     username.placeholder = codeup ? 'Codeup HTTPS 克隆账号' : gitHTTPDefaultUsername(value);

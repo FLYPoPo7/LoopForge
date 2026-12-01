@@ -17,6 +17,9 @@ type DeliveryMR struct {
 	// State is the classified delivery state (merged, integrated, opened, closed, unknown).
 	State        string `json:"state,omitempty"`
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// SourceBranch is optional delivery metadata; it does not alter a run's
+	// frozen repository context or select branches for future LOOP execution.
+	SourceBranch string `json:"sourceBranch,omitempty"`
 	// GongfengState is the raw Gongfeng state from a live lookup; empty when
 	// the MR was only recovered from artifact text.
 	GongfengState string `json:"-"`
@@ -44,6 +47,9 @@ func GongfengMRURL(project string, iid int) string {
 	project = strings.Trim(strings.TrimSpace(project), "/")
 	if project == "" || iid <= 0 {
 		return ""
+	}
+	if host, path, ok := CodeupMRProject(project); ok {
+		return fmt.Sprintf("https://%s/%s/change/%d", host, path, iid)
 	}
 	if strings.HasPrefix(project, "github:") {
 		return fmt.Sprintf("https://github.com/%s/pull/%d", strings.TrimPrefix(project, "github:"), iid)

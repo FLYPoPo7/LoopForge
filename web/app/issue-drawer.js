@@ -728,9 +728,11 @@ function conversationRepoCards(issue,data){
   const lower=s=>String(s||'').toLowerCase();
   const cards=branches.map(b=>({name:b.repository||'仓库',path:pathOf(b.webUrl),webUrl:b.webUrl,work:b.workBranch,base:b.baseBranch,mrs:[]}));
   mrs.forEach(mr=>{
-    const project=String(mr.project||''),repo=lower(mr.repository||project.split('/').pop());
-    let card=cards.find(c=>(project&&lower(c.path)===lower(project))||lower(c.name)===repo);
-    if(!card){card={name:mr.repository||project.split('/').pop()||'仓库',path:project,webUrl:'',work:'',base:'',mrs:[]};cards.push(card)}
+    const codeup=window.LoopForgeCodeupDelivery?.repository(mr);
+    const project=String(codeup?.path||mr.project||''),repo=lower(codeup?.name||mr.repository||project.split('/').pop());
+    let card=cards.find(c=>codeup?window.LoopForgeCodeupDelivery.matchesRepository(c,codeup):(project&&lower(c.path)===lower(project))||lower(c.name)===repo);
+    if(!card){card={name:codeup?.name||mr.repository||project.split('/').pop()||'仓库',path:project,webUrl:'',work:'',base:'',mrs:[]};cards.push(card)}
+    if(codeup){card.platform='Codeup';card.path=codeup.path;card.webUrl=codeup.webUrl;if(!card.work||card.workFromMR){card.work=codeup.sourceBranch;card.workFromMR=true;}}
     const mrRoot=String(mr.url||'').match(/^(https?:\/\/.+?)\/(?:(?:-\/)?merge_requests|pull)\//)?.[1];
     if(!card.webUrl&&mrRoot)card.webUrl=mrRoot;
     if(!card.path)card.path=project;
@@ -742,8 +744,8 @@ function conversationRepoCards(issue,data){
   return `<div class="conv-repos">${cards.map(c=>{
     const mr=c.mrs[c.mrs.length-1],state=String(mr?.state||'').toLowerCase();
     const target=mr?.targetBranch||c.base||'';
-    const links=gongfengBranchLinks(c.webUrl,c.work,target);
-    const platform=conversationRepoPlatform(c.webUrl),mrWord=platform==='GitHub'?'PR':'MR';
+    const links=c.platform==='Codeup'?{tree:'',compare:''}:gongfengBranchLinks(c.webUrl,c.work,target);
+    const platform=c.platform||conversationRepoPlatform(c.webUrl),mrWord=platform==='GitHub'?'PR':'MR';
     const root=safeURL(String(c.webUrl||'').trim().replace(/\.git$/,'').replace(/\/+$/,''));
     const ns=c.path&&lower(c.path).endsWith(`/${lower(c.name)}`)?c.path.slice(0,-c.name.length):'';
     const nameHTML=`${ns?`<span>${escapeHTML(ns)}</span>`:''}<b>${escapeHTML(c.name)}</b>`;

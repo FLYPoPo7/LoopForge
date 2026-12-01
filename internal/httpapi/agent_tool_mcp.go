@@ -434,7 +434,7 @@ func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSessi
 		return readClarifySource(session, tool.Name, args)
 	}
 	if tool.Kind == "workspace" {
-		if session.ExecMode.ReadOnly {
+		if session.ExecMode.ReadOnly && !codeupMRReadAction(tool.Name, args) {
 			return "", fmt.Errorf("%w: 只读模式不开放工作区工具 %s", errAgentToolForbidden, tool.Name)
 		}
 		return h.callMainBotWorkspace(ctx, session, tool.Name, args)

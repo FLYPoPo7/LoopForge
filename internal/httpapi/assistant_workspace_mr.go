@@ -50,6 +50,7 @@ type deliveredMR struct {
 	URL          string
 	TargetBranch string
 	RegisteredBy int64
+	SourceBranch string
 }
 
 func projectRepositories(all []domain.Repository, projectID string) []domain.Repository {
@@ -81,6 +82,7 @@ type workspacePull struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
 	mergeRequest bool
+	sourceBranch string // Codeup source, verified during turn-end discovery
 }
 
 func (p workspacePull) link() string {
@@ -95,12 +97,12 @@ func (p workspacePull) link() string {
 // delivery (the conversation's open requirement, or a new one titled after
 // the first one), so MR polling completes the requirement once they merge.
 // Only hosts this turn fetched a token for are asked, on GitHub (github.com
-// and Enterprise) and GitLab. A PR counts when the speaker's token authored it
+// and Enterprise), GitLab and Codeup. A PR counts when the speaker's token authored it
 // after the workspace was created, a local branch in the workspace points at
 // its head commit, and no requirement tracks it yet; PRs opened elsewhere are
 // left alone. It returns a note for the reply, empty when nothing was
 // registered.
-func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *AgentToolSession) string {
+func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *AgentToolSession) (note string) {
 	if s == nil || s.ProjectID == "" || s.RunID != "" || h.engine == nil {
 		return ""
 	}
@@ -132,7 +134,7 @@ func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *Agent
 			if !ok || count >= turnDeliveryRepoMax || slices.Contains(repos[host], path) {
 				continue
 			}
-			if platform := hosts[host]; platform == domain.GitPlatformGitHub || platform == domain.GitPlatformGitLab {
+			if platform := hosts[host]; platform == domain.GitPlatformGitHub || platform == domain.GitPlatformGitLab || platform == domain.GitPlatformCodeup {
 				repos[host] = append(repos[host], path)
 				count++
 			}
@@ -143,19 +145,30 @@ func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *Agent
 	}
 	client := gitHostClient(h.repo.PlatformGitHTTPSAddresses)
 	pulls := []workspacePull{}
+	codeupWarning := ""
+	defer func() {
+		if codeupWarning != "" {
+			note = strings.TrimSpace(note + "\n\n" + codeupWarning)
+		}
+	}()
 	for _, host := range sortedKeys(repos) {
 		cred, ok := h.repo.GitHTTPCredentialForHost(ctx, s.UserID, host)
 		if !ok || cred.Token == "" {
 			continue
 		}
 		var found []workspacePull
-		if cred.Platform == domain.GitPlatformGitLab {
+		if cred.Platform == domain.GitPlatformCodeup {
+			found, err = h.workspaceCodeupMRs(ctx, client, s, cred, repos[host], codeupCheckoutHeads(checkouts, host), run.CreatedAt)
+		} else if cred.Platform == domain.GitPlatformGitLab {
 			found, err = h.workspaceMergeRequests(ctx, client, cred, repos[host], heads, run.CreatedAt)
 		} else {
 			found, err = workspacePulls(ctx, client, cred, repos[host], heads, run.CreatedAt)
 		}
 		if err != nil {
 			log.Printf("find conversation workspace %s pull requests on %s: %v", run.ID, host, err)
+			if cred.Platform == domain.GitPlatformCodeup {
+				codeupWarning = "Codeup MR 自动交付登记未完成：远端核验失败，请查询 MR 后重试。"
+			}
 			continue
 		}
 		pulls = append(pulls, found...)
@@ -170,7 +183,7 @@ func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *Agent
 	fresh := []workspacePull{}
 	for _, p := range pulls {
 		project, iid, _, ok := domain.ParseDeliveryMRURL(p.URL)
-		if !ok || strings.TrimSpace(tracked[domain.MRDeliveryKey{Project: project, IID: iid}].IssueID) != "" {
+		if !ok || (strings.TrimSpace(tracked[domain.MRDeliveryKey{Project: project, IID: iid}].IssueID) != "" && !h.codeupTurnDeliveryNeedsRepair(run, p, tracked[domain.MRDeliveryKey{Project: project, IID: iid}])) {
 			continue
 		}
 		fresh = append(fresh, p)
@@ -182,17 +195,22 @@ func (h *assistantHandlers) registerTurnDeliveries(ctx context.Context, s *Agent
 	issue, created, err := gateway.linkConversationRequirement(s, run, conversationRequirement{Title: strings.TrimSpace(fresh[0].Title), Description: strings.TrimSpace(fresh[0].Body)}, true)
 	if err != nil || issue.ID == "" {
 		log.Printf("link conversation workspace %s requirement for its pull requests: %v", run.ID, err)
-		return ""
+		return codeupTurnDeliveryFailure(fresh)
 	}
 	mrs := make([]deliveredMR, 0, len(fresh))
 	links := make([]string, 0, len(fresh))
 	for _, p := range fresh {
-		mrs = append(mrs, deliveredMR{URL: p.URL, TargetBranch: p.Base.Ref, RegisteredBy: s.UserID})
+		mrs = append(mrs, deliveredMR{URL: p.URL, TargetBranch: p.Base.Ref, RegisteredBy: s.UserID, SourceBranch: p.sourceBranch})
 		links = append(links, p.link())
 	}
 	if err := gateway.recordConversationMRs(issue.ID, mrs, projectRepositories(h.repo.Repositories(), s.ProjectID)); err != nil {
 		log.Printf("record conversation workspace %s delivery: %v", run.ID, err)
-		return ""
+		return codeupTurnDeliveryFailure(fresh)
+	}
+	if note, err := h.finishCodeupTurnDeliveries(fresh, issue, created); err != nil {
+		return codeupTurnDeliveryFailure(fresh)
+	} else if note != "" {
+		return note
 	}
 	if created {
 		return fmt.Sprintf("已新建需求 %s「%s」并登记 %s，合入后需求自动完成。", issue.ID, truncateRunes(issue.Title, 60), strings.Join(links, "、"))

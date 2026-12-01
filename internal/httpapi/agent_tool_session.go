@@ -139,6 +139,9 @@ type AgentToolSession struct {
 	ctx               context.Context
 	stopContext       func() bool // protected by mu
 	CancelModel       context.CancelFunc
+
+	// Codeup organization aliases are transient query context, not credentials.
+	codeupOrganizations map[string]string
 }
 
 type agentReplyFile struct {
