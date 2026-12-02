@@ -61,8 +61,11 @@ func (s *capturingSandbox) IsolationEnv() map[string]string {
 func (s *capturingSandbox) Close(context.Context) error {
 	return nil
 }
-func (s *capturingSandbox) Exec(_ context.Context, command CommandSpec, _ EventSink) (string, error) {
+func (s *capturingSandbox) Exec(_ context.Context, command CommandSpec, sink EventSink) (string, error) {
 	s.argv = append([]string(nil), command.Argv...)
+	if command.codexSOP != nil {
+		return completeCapturedCodexSOP(command, sink)
+	}
 	return "", nil
 }
 

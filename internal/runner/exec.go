@@ -59,7 +59,7 @@ func (d *Daemon) executeSandboxProcess(ctx context.Context, task domain.RunnerTa
 	}
 	execCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	drainDeadline := batcher.observer.CodeBuddySOPDrainDeadline(execCtx)
+	drainDeadline := batcher.observer.SOPDrainDeadline(execCtx)
 	type outcome struct {
 		output string
 		err    error
@@ -217,7 +217,7 @@ func (b *eventBatcher) finalizeProtocol(success bool) {
 
 func (b *eventBatcher) protocolProcessError(err error, stoppedAfterDrain bool) error {
 	if err == nil || stoppedAfterDrain {
-		return b.observer.CodeBuddySOPResultError()
+		return b.observer.SOPResultError()
 	}
 	return err
 }
@@ -374,7 +374,7 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 
 	drainCtx, stopDrain := context.WithCancel(ctx)
 	defer stopDrain()
-	drainDeadline := batcher.observer.CodeBuddySOPDrainDeadline(drainCtx)
+	drainDeadline := batcher.observer.SOPDrainDeadline(drainCtx)
 	canceled := false
 	stoppedAfterDrain := false
 	ctxDone := ctx.Done()

@@ -51,7 +51,7 @@ func prepareAssistantCodexInvocation(o assistantEngineInvocationOpts) (assistant
 		return assistantCLIInvocation{}, err
 	}
 	server := &codexAppServer{input: input, opts: o, resume: thread, pending: map[string]string{}, started: map[string]bool{}}
-	server.request("initialize", map[string]any{"clientInfo": map[string]string{"name": "agentflow", "title": "AgentFlow", "version": "1"}})
+	server.request("initialize", map[string]any{"clientInfo": runtime.CodexApplicationClientInfo()})
 	return assistantCLIInvocation{
 		command:     runtime.CommandSpec{Argv: argv, Provider: "codex", CredentialBindings: []runtime.CredentialBinding{runtime.BindCodex}, Stdin: stdin},
 		credentials: runtime.RunCredentials{Codex: o.User},

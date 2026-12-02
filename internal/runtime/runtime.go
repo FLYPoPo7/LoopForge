@@ -144,6 +144,8 @@ type CommandSpec struct {
 	// codeBuddySOPInput is the first frame of a CodeBuddy SOP's stdin stream.
 	// The protocol observer opens and owns the pipe on the executing machine.
 	codeBuddySOPInput []byte
+	// codexSOP is opened by the protocol observer on the executing machine.
+	codexSOP *codexSOPInvocation
 	// observeOutput receives raw bytes before process telemetry splits lines.
 	observeOutput func(stream string, data []byte)
 	// privateBinds are host directories bwrap binds into this one process

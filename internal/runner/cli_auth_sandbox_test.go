@@ -30,6 +30,11 @@ case "${0##*/}" in
   codex)
     test -z "${CODEX_API_KEY:-}${OPENAI_API_KEY:-}"
     grep -q '"fixture":"codex-login"' "$CODEX_HOME/auth.json"
+    if [ "${1:-}" = app-server ]; then
+      exec python3 -u -c '
+` + codexSOPFixturePython + `
+'
+    fi
     printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"fixture-authenticated"}}'
     ;;
   claude)

@@ -42,6 +42,7 @@ type protocolAdapter struct {
 	currentToolID      string
 	translate          func(string) []string
 	codeBuddyStream    *codeBuddyBackgroundStream
+	codexStream        *codexSOPStream
 }
 
 // ProtocolObserver normalizes process output from a remotely executed Agent
@@ -80,6 +81,7 @@ func (o *ProtocolObserver) Finalize(success bool) {
 		return
 	}
 	o.adapter.finishCodeBuddyStream()
+	o.adapter.finishCodexStream()
 	if o.adapter.Finished() {
 		return
 	}
@@ -92,9 +94,15 @@ func (o *ProtocolObserver) Finalize(success bool) {
 	o.adapter.emit(domain.TelemetryEvent{Category: "lifecycle", Name: "agent.completed", Phase: "finish", Level: level, Message: message})
 }
 
-// CodeBuddySOPResultError preserves a protocol failure when the command exits
+// SOPResultError preserves a protocol failure when the command exits
 // on EOF or when the Runner has to stop it after the output drain.
-func (o *ProtocolObserver) CodeBuddySOPResultError() error {
+func (o *ProtocolObserver) SOPResultError() error {
+	if o != nil && o.adapter != nil && o.adapter.codexStream != nil {
+		o.adapter.finishCodexStream()
+		if o.adapter.Failed() {
+			return executorReportedError(o.adapter.Result(), "")
+		}
+	}
 	if o == nil || o.adapter == nil || o.adapter.codeBuddyStream == nil || !o.adapter.Failed() {
 		return nil
 	}
@@ -156,6 +164,7 @@ func ObservabilitySpec() domain.ObservabilitySpec {
 		MetricConventions: map[string]string{"tokens": "count", "cost": "USD", "duration": "ms", "calls": "count"},
 		Adapters: []domain.AdapterDescriptor{
 			{ID: "anthropic-stream-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"claude-code", "codebuddy"}, NativeProtocols: []string{"stream-json"}, Capabilities: []string{"session", "model", "reasoning", "output-delta", "tool-lifecycle", "token-usage", "cache-usage", "cost", "duration"}, RawEventPolicy: "discard-after-normalization"},
+			{ID: "codex-app-server-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"codex"}, NativeProtocols: []string{"jsonrpc"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "codex-jsonl-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"codex"}, NativeProtocols: []string{"jsonl"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "agent-cli-stream-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: append([]string(nil), AgentCLIKinds...), NativeProtocols: []string{"stream-json", "jsonl"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "generic-json-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"custom"}, NativeProtocols: []string{"jsonl", "stream-json"}, Capabilities: []string{"lifecycle", "message", "extensible-metrics"}, RawEventPolicy: "sanitized-attributes-only"},
@@ -249,6 +258,10 @@ func (a *protocolAdapter) emit(event domain.TelemetryEvent) {
 }
 
 func (a *protocolAdapter) Handle(event domain.TelemetryEvent) {
+	if a.codexStream != nil && event.Name == "process.stdout" {
+		a.codexStream.handle(event.Message)
+		return
+	}
 	if event.Name != "process.stdout" || (a.ex.Protocol != "stream-json" && a.ex.Protocol != "jsonl") {
 		a.emit(event)
 		return

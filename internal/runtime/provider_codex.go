@@ -20,6 +20,9 @@ func (codexProvider) Materialize(ctx *providerMaterializeContext) error {
 }
 
 func (codexProvider) Prepare(in providerInvocation) (CommandSpec, error) {
+	if in.SOP {
+		return prepareCodexSOP(in)
+	}
 	argv := buildProviderArgs(in)
 	argv = dropCodexResumeArgs(argv)
 	// exec options must precede the `resume` subcommand, so the effort config

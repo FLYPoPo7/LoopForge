@@ -115,8 +115,12 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	}()
 	raw, err := sb.Exec(execCtx, command, adapter.Handle)
 	adapter.finishCodeBuddyStream()
-	if adapter.codeBuddyStream != nil && stoppedAfterDrain.Load() && ctx.Err() == nil {
+	adapter.finishCodexStream()
+	if (adapter.codeBuddyStream != nil || adapter.codexStream != nil) && stoppedAfterDrain.Load() && ctx.Err() == nil {
 		err = nil
+	}
+	if adapter.codexStream != nil && ctx.Err() != nil {
+		return clipExecutorOutput(adapter.VisibleOutput()), ctx.Err()
 	}
 	output := strings.TrimSpace(adapter.VisibleOutput())
 	if adapter.Failed() {

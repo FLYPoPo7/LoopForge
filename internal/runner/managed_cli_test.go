@@ -162,6 +162,9 @@ func managedTestBinary(t *testing.T, root, provider, version string) string {
 		t.Fatal(err)
 	}
 	body := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf 'actual-" + version + "|%s|%s\\n' \"$DISABLE_AUTOUPDATER\" \"$DISABLE_UPDATES\"; exit 0; fi\nprintf '%s|%s|%s' \"$0\" \"$DISABLE_AUTOUPDATER\" \"$DISABLE_UPDATES\" > execution-marker\n"
+	if provider == "codex" {
+		body += "if [ \"$1\" = app-server ]; then exec python3 -u -c '" + codexSOPFixturePython + "'\nfi\n"
+	}
 	if err := os.WriteFile(binary, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
