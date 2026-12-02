@@ -107,7 +107,7 @@ func (h *assistantHandlers) finishCodeupTurnDeliveries(pulls []workspacePull, is
 	if created {
 		prefix = "已新建需求并把"
 	}
-	return fmt.Sprintf("%s %s 自动登记到需求 %s「%s」。Codeup MR 状态同步暂未接入。", prefix, strings.Join(links, "、"), issue.ID, truncateRunes(issue.Title, 60)), nil
+	return fmt.Sprintf("%s %s 自动登记到需求 %s「%s」。", prefix, strings.Join(links, "、"), issue.ID, truncateRunes(issue.Title, 60)), nil
 }
 
 // A normal, verified turn scan may fill metadata missing from an older

@@ -106,6 +106,13 @@ func (r *DeliveryRepo) SetMRDeliveryRegisteredBy(project string, iid int, userID
 }
 
 func (r *DeliveryRepo) UpdateMRDeliveryState(project string, iid int, state string, targetBranch string, mergedAt, checkedAt time.Time) error {
+	if strings.HasPrefix(project, domain.MRProjectCodeup) {
+		return r.updateCodeupMRDeliveryState(project, iid, state, targetBranch, mergedAt, checkedAt)
+	}
+	return r.updateMRDeliveryState(project, iid, state, targetBranch, mergedAt, checkedAt)
+}
+
+func (r *DeliveryRepo) updateMRDeliveryState(project string, iid int, state string, targetBranch string, mergedAt, checkedAt time.Time) error {
 	if project == "" || iid <= 0 {
 		return nil
 	}
@@ -622,6 +629,9 @@ func (r *DeliveryRepo) classifyMRDelivery(st domain.MRDeliveryState) string {
 }
 
 func (r *DeliveryRepo) branchContextForMRProject(project string) (defaultBranch, integrate string) {
+	if def, integ, ok := r.codeupDeliveryBranches(project); ok {
+		return def, integ
+	}
 	integrate = domain.DefaultIntegrateBranch
 	project = strings.TrimSpace(project)
 	if project == "" {
@@ -709,7 +719,7 @@ func (r *DeliveryRepo) MRDeliveryStatesMap(keys []domain.MRDeliveryKey) map[doma
 func (r *DeliveryRepo) MRDeliveryStatesNeedingRefresh(staleBefore time.Time) ([]domain.MRDeliveryState, error) {
 	var rows []mrDeliveryStateRow
 	if err := r.DB.
-		Where("(state NOT IN ('merged', 'closed') OR (state='merged' AND (target_branch='' OR merged_at IS NULL))) AND (checked_at IS NULL OR checked_at < ?)", staleBefore.UTC()).
+		Where("(state NOT IN ('merged', 'closed') OR (state='merged' AND (target_branch='' OR (merged_at IS NULL AND mr_project NOT LIKE 'codeup:%')))) AND (checked_at IS NULL OR checked_at < ?)", staleBefore.UTC()).
 		Order("checked_at IS NULL DESC, checked_at ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err

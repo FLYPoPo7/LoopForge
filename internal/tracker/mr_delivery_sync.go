@@ -119,8 +119,13 @@ func (s *Service) syncMRDeliveryStates(store MRDeliveryStore) {
 	now := time.Now().UTC()
 	updated := 0
 	for _, row := range pending {
-		// Codeup creation/registration is supported; live state sync is a separate slice.
+		// Codeup keeps its API and credential handling in a separate adapter.
 		if strings.HasPrefix(row.MRProject, domain.MRProjectCodeup) {
+			if err := s.refreshCodeupDelivery(store, row); err != nil {
+				log.Printf("Codeup delivery refresh %s!%d: %v", row.MRProject, row.MRIID, err)
+			} else {
+				updated++
+			}
 			continue
 		}
 		if strings.HasPrefix(row.MRProject, "github:") {
