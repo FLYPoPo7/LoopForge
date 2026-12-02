@@ -673,7 +673,7 @@ func bindConversationWorkspaceHost(t *testing.T, e *Engine, id, host, root strin
 	}
 }
 
-func TestConversationWorkspaceKeepsCheckoutWhenBoundHostIsGone(t *testing.T) {
+func TestConversationWorkspacePreservesUnverifiedCheckoutWhenBoundHostIsGone(t *testing.T) {
 	t.Parallel()
 	e, id := checkpointFixture(t)
 	bindConversationWorkspaceHost(t, e, id, "dead-host", e.sandboxes.Root())
@@ -681,12 +681,12 @@ func TestConversationWorkspaceKeepsCheckoutWhenBoundHostIsGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = e.EnsureConversationWorkspace(context.Background(), id, token); err != nil {
-		t.Fatal(err)
+	if err = e.EnsureConversationWorkspace(context.Background(), id, token); err == nil || !strings.Contains(err.Error(), "归属无法验证") {
+		t.Fatalf("unverified checkout accepted: %v", err)
 	}
 	run, _ := e.repo.RunState(id)
-	if run.WorkspaceHost != e.workspaceHost || run.WorkspaceRoot != e.sandboxes.Root() {
-		t.Fatalf("checkout not rebound: host=%s root=%s", run.WorkspaceHost, run.WorkspaceRoot)
+	if run.WorkspaceHost != "dead-host" || run.WorkspaceRoot != e.sandboxes.Root() {
+		t.Fatalf("unverified checkout rebound: host=%s root=%s", run.WorkspaceHost, run.WorkspaceRoot)
 	}
 	body, err := os.ReadFile(filepath.Join(e.RunWorkspace(id), "README.md"))
 	if err != nil || string(body) != "uncommitted" {
@@ -775,13 +775,13 @@ func TestConversationWorkspaceReportsLossWhenNothingSurvived(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _ := e.repo.RunState(id)
-	if run.WorkspaceHost != e.workspaceHost || run.WorkspaceRoot != e.sandboxes.Root() {
-		t.Fatalf("lost workspace not rebound: host=%s root=%s", run.WorkspaceHost, run.WorkspaceRoot)
+	if run.WorkspaceHost != "dead-host" || run.WorkspaceRoot != "/gone" {
+		t.Fatalf("lost workspace rebound: host=%s root=%s", run.WorkspaceHost, run.WorkspaceRoot)
 	}
-	if _, err = os.Stat(e.RunWorkspace(id)); err != nil {
-		t.Fatal(err)
+	if _, err = os.Stat(e.RunWorkspace(id)); !os.IsNotExist(err) {
+		t.Fatalf("empty replacement was created: %v", err)
 	}
-	if err = e.EnsureConversationWorkspace(context.Background(), id, token); err != nil {
-		t.Fatal(err)
+	if err = e.EnsureConversationWorkspace(context.Background(), id, token); !errors.Is(err, ErrConversationWorkspaceLost) {
+		t.Fatalf("repeated restore accepted missing source: %v", err)
 	}
 }

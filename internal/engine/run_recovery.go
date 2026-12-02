@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 )
@@ -19,7 +18,7 @@ func (e *Engine) ownsRun(r domain.Run) bool {
 }
 
 // foreignWorkspaceBind reports whether the run is already bound to a
-// (host, workspace root) pair this instance cannot serve. While that host is
+// (storage identity, workspace root) pair this instance cannot serve. While it is
 // alive the run stays there: an in-flight node may hold changes that are not
 // on the remote work branch yet. See workspaceBlocked for when the bind may
 // be taken over.
@@ -35,7 +34,7 @@ func (e *Engine) foreignWorkspaceBind(r domain.Run) bool {
 // workspaceBlocked reports whether a foreign bind must still be honoured: the
 // bound host is this host (another process under a different root) or some
 // live worker still advertises it. A bind to a host that is gone protects
-// nothing; see workspaceLost for what that means for the run.
+// no live executor; it still does not authorize deleting or adopting files.
 func (e *Engine) workspaceBlocked(r domain.Run) bool {
 	if !e.foreignWorkspaceBind(r) {
 		return false
@@ -48,9 +47,9 @@ func (e *Engine) workspaceBlocked(r domain.Run) bool {
 }
 
 // workspaceLost reports a foreign bind to a host that is gone while the
-// workspace held code changes. Nodes never push intermediate commits, so
-// those changes went with the host: continuing elsewhere would silently drop
-// them. Runs without a repository may still be taken over.
+// workspace may hold unpublished code. It means continuity is unverified,
+// not that source was physically lost. Runs without a repository may still
+// be taken over if no local content would be claimed.
 func (e *Engine) workspaceLost(r domain.Run) bool {
 	return e.foreignWorkspaceBind(r) && !e.workspaceBlocked(r) && hasCodeWorkspace(r) &&
 		(r.WorkspaceCleanedAt.IsZero() || !e.hasSavedWorkspaceCheckpoint(r.ID))
@@ -67,9 +66,9 @@ func (e *Engine) workspaceLostMessage(r domain.Run) string {
 		return fmt.Sprintf("对话工作区所在机器 %s:%s 已下线，请恢复原工作区后重试", host, root)
 	}
 	if sharesWorkspace(r) {
-		return fmt.Sprintf("父流程工作区所在机器 %s:%s 已下线，之前节点的代码改动随之丢失，请从头重跑父流程", host, root)
+		return fmt.Sprintf("父流程工作区绑定 %s:%s 无法验证，已保留现场及绑定；请恢复原工作区或有效快照后重试，勿直接重跑覆盖源码", host, root)
 	}
-	return fmt.Sprintf("工作区所在机器 %s:%s 已下线，之前节点的代码改动随之丢失，请从头重跑", host, root)
+	return fmt.Sprintf("工作区绑定 %s:%s 无法验证，已保留现场及绑定；请恢复原工作区或有效快照后重试，勿直接重跑覆盖源码", host, root)
 }
 
 func (e *Engine) acquireLease(r domain.Run) (domain.Run, error) {
@@ -230,14 +229,8 @@ func (e *Engine) ResumeInterruptedRuns() []string {
 		}
 		if e.workspaceLost(acquired) && !borrowsConversationWorkspace(acquired) {
 			message := e.workspaceLostMessage(acquired)
-			// Move the bind here so a rerun starts from a fresh checkout
-			// instead of failing on the dead host again. A child follows its
-			// parent's bind, which the parent's own recovery moves.
-			if !sharesWorkspace(acquired) {
-				if err := e.rebindWorkspaceHere(acquired, true); err != nil {
-					log.Printf("rebind lost workspace %s: %v", r.ID, err)
-				}
-			}
+			// Keep the binding and every local file. A dead service instance
+			// does not prove that its persistent workspace has disappeared.
 			e.settleOrphan(r.ID, message)
 			_ = e.repo.ReleaseRunLease(r.ID, e.instanceID, acquired.Generation)
 			continue

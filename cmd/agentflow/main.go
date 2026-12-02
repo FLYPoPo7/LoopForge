@@ -183,7 +183,11 @@ func main() {
 			executeRuns = parsed
 		}
 	}
-	e.ConfigureExecution(instanceID, host, leaseTTL, executeRuns)
+	storageHost, err := runtime.WorkspaceStorageIdentity(context.Background(), root)
+	if err != nil {
+		log.Fatalf("workspace storage identity: %v", err)
+	}
+	e.ConfigureExecution(instanceID, storageHost, leaseTTL, executeRuns)
 	e.ConfigureCloudRunnerPool(engine.CloudRunnerPool{
 		Label:    os.Getenv("AGENTFLOW_CLOUD_RUNNER_LABEL"),
 		Projects: engine.ParseCloudRunnerProjects(os.Getenv("AGENTFLOW_CLOUD_RUNNER_PROJECTS")),

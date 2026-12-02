@@ -83,7 +83,7 @@ func TestDeadBoundHostWithRepositoryIsLost(t *testing.T) {
 	if !worker.workspaceLost(run) {
 		t.Fatal("code changes on a dead host are lost")
 	}
-	if msg := worker.workspaceLostMessage(run); !strings.Contains(msg, "重跑") || orphanSettleStatus(msg) != "failed" {
+	if msg := worker.workspaceLostMessage(run); !strings.Contains(msg, "保留现场") || orphanSettleStatus(msg) != "failed" {
 		t.Fatalf("lost message = %q", msg)
 	}
 	run.Repository = domain.RepositoryContext{}
@@ -162,7 +162,7 @@ func TestChildFollowsParentWorkspaceBind(t *testing.T) {
 	}
 }
 
-// 中断的 run 在已下线机器上有代码改动：恢复时直接失败，并把绑定挪到当前机器，用户重跑时才能从头拉代码。
+// 失联不代表源码丢失：阻塞运行，保留绑定和本地证据供恢复。
 func TestResumeFailsRunWhoseWorkspaceWasLost(t *testing.T) {
 	t.Parallel()
 	s, _ := repo.OpenTest()
@@ -182,15 +182,25 @@ func TestResumeFailsRunWhoseWorkspaceWasLost(t *testing.T) {
 	if err := s.PutRun(run); err != nil {
 		t.Fatal(err)
 	}
+	ws := worker.sandboxes.RunWorkspace(run.ID)
+	if err := os.MkdirAll(ws, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "source.txt"), []byte("unpublished source"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if resumed := worker.ResumeInterruptedRuns(); len(resumed) != 0 {
 		t.Fatalf("lost run must not resume: %v", resumed)
 	}
 	got, _ := s.Run(run.ID)
-	if got.Status != "failed" || got.Nodes["fix"].Status != "failed" || !strings.Contains(got.Nodes["fix"].Error, "重跑") {
+	if got.Status != "failed" || got.Nodes["fix"].Status != "failed" || !strings.Contains(got.Nodes["fix"].Error, "保留现场") {
 		t.Fatalf("run=%s node=%+v", got.Status, got.Nodes["fix"])
 	}
-	if got.WorkspaceHost != "worker-b-host" || got.WorkspaceRoot != worker.sandboxes.Root() {
-		t.Fatalf("bind not moved for the rerun: %s:%s", got.WorkspaceHost, got.WorkspaceRoot)
+	if got.WorkspaceHost != "dead-host" || got.WorkspaceRoot != "/gone" {
+		t.Fatalf("unverified bind moved: %s:%s", got.WorkspaceHost, got.WorkspaceRoot)
+	}
+	if content, err := os.ReadFile(filepath.Join(ws, "source.txt")); err != nil || string(content) != "unpublished source" {
+		t.Fatalf("source lost: %q, %v", content, err)
 	}
 }
 

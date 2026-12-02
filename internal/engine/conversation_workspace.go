@@ -351,53 +351,15 @@ func (e *Engine) ensureConversationWorkspace(ctx context.Context, id, token stri
 // that a live instance still serves.
 var ErrConversationWorkspaceBound = errors.New("工作区绑定在其他 LoopForge 实例")
 
-// ErrConversationWorkspaceLost means the bound instance is gone and neither
-// the checkout nor a snapshot could be recovered. The workspace is already
-// bound to the current instance, so the next turn can start.
-var ErrConversationWorkspaceLost = errors.New("原工作区实例已下线，未保存的改动无法恢复。工作区已换到当前实例，请重试")
+// ErrConversationWorkspaceLost leaves the original binding intact: a missing
+// heartbeat and a path match cannot authorize a fresh checkout.
+var ErrConversationWorkspaceLost = errors.New("原工作区归属无法验证且无有效快照，已保留现场及绑定；请恢复原工作区后重试")
 
 // rebindOfflineConversationWorkspace moves a conversation workspace off an
-// instance that is no longer alive. A checkout still present under this
-// sandbox root is kept if it has user files. Publish the new binding only
-// after the recovered checkout is ready so a failed restore can be retried.
+// instance that is no longer alive only with verified checkpoint evidence.
+// Existing files and unknown bindings are preserved for recovery.
 func (e *Engine) rebindOfflineConversationWorkspace(ctx context.Context, id, token string, run domain.Run) error {
-	_, boundRoot := e.workspaceBind(run)
-	local := e.sandboxes.RunWorkspace(id)
-	sameRoot := boundRoot == e.sandboxes.Root()
-	hasCheckout := false
-	if sameRoot {
-		var err error
-		hasCheckout, err = runtime.WorkspaceDirHasContent(local)
-		if err != nil {
-			return err
-		}
-	}
-	message := "原工作区实例已下线，当前实例继续使用同一目录中的检出"
-	var lost error
-	if !hasCheckout {
-		if err := e.releaseRunEnvironment(id, !sameRoot); err != nil {
-			return err
-		}
-		e.sandboxes.DiscardRunContainer(ctx, id)
-		meta, _ := e.repo.WorkspaceCheckpoint(id)
-		if meta.SavedAt != nil && meta.SHA256 != "" {
-			if err := e.restoreConversationCheckpoint(ctx, run, local); err != nil {
-				return err
-			}
-			message = "原工作区实例已下线，已从最近一次快照恢复；快照之后的未提交改动已丢失"
-		} else {
-			if err := os.MkdirAll(local, 0o700); err != nil {
-				return err
-			}
-			lost = ErrConversationWorkspaceLost
-			message = lost.Error()
-		}
-	}
-	if err := e.repo.RestoreCheckpointWorkspaceBinding(id, token, e.workspaceHost, e.sandboxes.Root(), time.Now().UTC()); err != nil {
-		return err
-	}
-	e.noteConversationWorkspaceRebound(id, message)
-	return lost
+	return e.restoreForeignWorkspaceCheckpoint(ctx, id, token, run)
 }
 
 func (e *Engine) noteConversationWorkspaceRebound(id, message string) {

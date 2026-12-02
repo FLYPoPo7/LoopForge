@@ -174,6 +174,9 @@ func (e *Engine) acquireRunEnvironment(ctx context.Context, run domain.Run, prof
 		existing.setCredentials(credentials)
 		return existing, false, nil
 	}
+	if err := e.verifyWorkspaceContinuity(ctx, current); err != nil {
+		return nil, false, err
+	}
 	resources := sandboxResourcesFromSnapshot(run.WorkflowSnapshot.SandboxSnapshot)
 	if run.WorkflowSnapshot.SandboxSnapshot == nil {
 		spec, err := resolveSandbox(profile)
@@ -185,6 +188,12 @@ func (e *Engine) acquireRunEnvironment(ctx context.Context, run domain.Run, prof
 	ctx = runtime.WithPrivilegedSandboxSetting(ctx, e.repo.PlatformRunnerPrivilegedSandbox)
 	sandbox, err := e.sandboxes.AcquireRunIn(ctx, run.ID, workspaceRunID(current), profile, requirements, credentials, resources)
 	if err != nil {
+		return nil, false, err
+	}
+	// Recheck while holding the sandbox flock, before checkout preparation can
+	// clone. Another process may have removed files while we waited for it.
+	if err := e.verifyWorkspaceContinuity(ctx, current); err != nil {
+		_ = sandbox.Close(context.Background())
 		return nil, false, err
 	}
 	env := &runEnvironment{
@@ -258,11 +267,8 @@ func (env *runEnvironment) setCredentials(credentials runtime.RunCredentials) {
 	}
 }
 
-// adoptForeignWorkspace handles a run whose bound host is gone. A workspace
-// without code changes is simply moved to this instance. One that held code
-// changes lost them with the host: the bind is still moved so a rerun starts
-// from a fresh checkout here, but the current attempt fails instead of
-// silently continuing without the earlier nodes' work.
+// adoptForeignWorkspace never infers data loss from a missing heartbeat.
+// Unverified source and its binding remain available for operator recovery.
 func (e *Engine) adoptForeignWorkspace(run domain.Run) error {
 	if !e.foreignWorkspaceBind(run) {
 		return nil
@@ -270,36 +276,28 @@ func (e *Engine) adoptForeignWorkspace(run domain.Run) error {
 	if e.workspaceBlocked(run) {
 		return repo.ErrRunWorkspaceBound
 	}
-	lost := hasCodeWorkspace(run)
-	message := e.workspaceLostMessage(run)
-	if sharesWorkspace(run) {
-		// The checkout belongs to the parent; only its rerun may rebuild it.
-		return errors.New(message)
+	if hasCodeWorkspace(run) {
+		return errors.New(e.workspaceLostMessage(run))
 	}
-	if err := e.rebindWorkspaceHere(run, lost); err != nil {
-		return err
-	}
-	if lost {
-		return errors.New(message)
-	}
-	return nil
+	return e.rebindWorkspaceHere(run)
 }
 
 // rebindWorkspaceHere moves a run's workspace bind from a host that is gone
-// to this instance. Whatever this host still has under the run ID is a
-// leftover of an earlier stay and is discarded, so the next node starts from
-// a fresh checkout.
-func (e *Engine) rebindWorkspaceHere(run domain.Run, lost bool) error {
-	if err := e.releaseRunEnvironment(run.ID, true); err != nil {
-		return fmt.Errorf("discard stale local workspace: %w", err)
+// to this instance only when no code ownership or local content is at risk.
+// A path match is never sufficient evidence to adopt or discard source.
+func (e *Engine) rebindWorkspaceHere(run domain.Run) error {
+	if hasCodeWorkspace(run) {
+		return errors.New(e.workspaceLostMessage(run))
+	}
+	if content, err := runtime.WorkspaceDirHasContent(e.sandboxes.RunWorkspace(workspaceRunID(run))); err != nil {
+		return err
+	} else if content {
+		return fmt.Errorf("工作区归属无法验证，已保留现有文件及绑定，请恢复原工作区后重试")
 	}
 	if err := e.repo.RebindRunWorkspace(run.ID, e.instanceID, run.Generation, e.workspaceHost, e.sandboxes.Root()); err != nil {
 		return err
 	}
-	message := fmt.Sprintf("工作区原绑定 %s:%s 已离线，改由 %s 重新拉取代码", run.WorkspaceHost, run.WorkspaceRoot, e.workspaceHost)
-	if lost {
-		message += "；之前节点的代码改动未推送到远端，已随原机器丢失"
-	}
+	message := fmt.Sprintf("无仓库工作区原绑定 %s:%s 已离线，改由 %s 执行；保留本地目录", run.WorkspaceHost, run.WorkspaceRoot, e.workspaceHost)
 	e.updateRun(run.ID, func(r *domain.Run) {
 		r.WorkspaceHost, r.WorkspaceRoot = e.workspaceHost, e.sandboxes.Root()
 		e.event(r, "", "workspace.rebound", message)

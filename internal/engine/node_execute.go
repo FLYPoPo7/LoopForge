@@ -572,7 +572,14 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		stagingCheckout = !current.UsesConversationWorkspace() && !runner.SupportsIntegrate()
 	}
 	checkoutCtx := runtime.WithRepositoryCacheIn(ctx, sb.Unwrap())
-	if current.UsesConversationWorkspace() {
+	// Recovered local work is authoritative just like a borrowed checkout.
+	// Reuse the existing non-forcing preparation path, including on a branch
+	// that still points at its base while a remote namesake has advanced.
+	preserveCheckout := current.UsesConversationWorkspace()
+	if runnerID == "" && (current.WorkspaceRoot != "" || sharesWorkspace(current)) {
+		preserveCheckout = preserveCheckout || existingRunCheckout(sb.Workspace(), current.RepositoryContexts())
+	}
+	if preserveCheckout {
 		checkoutCtx = runtime.WithSandboxGit(ctx, sb.Unwrap(), gitCredentials)
 	}
 	repositoryFallback := ""
@@ -580,7 +587,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		if !stagingCheckout {
 			return nil
 		}
-		if err := prepareRepositories(checkoutCtx, sb.Workspace(), current.RepositoryContexts(), current.UsesConversationWorkspace()); err != nil {
+		if err := prepareRepositories(checkoutCtx, sb.Workspace(), current.RepositoryContexts(), preserveCheckout); err != nil {
 			return explainGitAuthFailure(fmt.Errorf("repository checkout: %w", err), strings.TrimSpace(gitTok) != "" || len(gitCredentials.GitHTTPCredentials) > 0)
 		}
 		for _, rc := range current.RepositoryContexts() {
