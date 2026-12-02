@@ -1022,8 +1022,9 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	var result execResult
 	command := prepared.Command
 	command.Argv = argv
+	command = runtime.WithCommandEnvironment(command, commandEnv)
+	command = runtime.WithCodexGitEnvironment(command)
 	if sandbox != nil {
-		command = runtime.WithCommandEnvironment(command, commandEnv)
 		result = d.executeSandboxProcess(ctx, task, sandbox, command)
 	} else {
 		result = d.executeHostCommand(ctx, task, command, commandEnv)

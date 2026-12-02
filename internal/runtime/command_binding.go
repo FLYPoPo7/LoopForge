@@ -187,7 +187,7 @@ func bindCommand(ctx context.Context, sandbox Sandbox, workspace string, command
 		bound.environment["AGENTFLOW_HOOK_OUTPUT"] = command.HookOutput
 	}
 	bindTelemetryEnvironment(bound.environment, command.Telemetry, command.Provider)
-	return bound, nil
+	return WithCodexGitEnvironment(bound), nil
 }
 
 // bindTelemetryEnvironment points the child CLI's OpenTelemetry exporter at
