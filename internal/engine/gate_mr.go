@@ -24,8 +24,9 @@ var errMRUnverifiable = errors.New("MR cannot be verified on the hosting platfor
 // pushedWork is a repository's work branch tip on origin and how many commits
 // it carries beyond the run's target branch.
 type pushedWork struct {
-	Tip   string
-	Ahead int
+	LocalTip string // Codeup only: this checkout's current work commit.
+	Tip      string
+	Ahead    int
 }
 
 // verifyRunMRs implements mode=mr gates. Every writable repository whose work
@@ -38,6 +39,12 @@ type pushedWork struct {
 // The lookup runs in the run's execution context: its project and gitToken,
 // the credential the run pushed with.
 func (e *Engine) verifyRunMRs(run domain.Run, gitToken string, pending func(domain.RepositoryContext) (pushedWork, error)) error {
+	_, err := e.verifyRunMRsWithEvidence(run, gitToken, pending)
+	return err
+}
+
+func (e *Engine) verifyRunMRsWithEvidence(run domain.Run, gitToken string, pending func(domain.RepositoryContext) (pushedWork, error)) ([]domain.CodeupVerifiedRepository, error) {
+	var evidence []domain.CodeupVerifiedRepository
 	var problems []string
 	unverifiable := false
 	for _, rc := range run.RepositoryContexts() {
@@ -53,6 +60,16 @@ func (e *Engine) verifyRunMRs(run domain.Run, gitToken string, pending func(doma
 		pushed, err := pending(rc)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s：无法读取远端工作分支 %s：%v", label, work, err))
+			continue
+		}
+		if project, isCodeup := e.codeupMRProject(run, rc); isCodeup {
+			entry, err := e.verifyCodeupRepositoryMR(run, rc, project, pushed)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s：%v", label, err))
+				unverifiable = unverifiable || errors.Is(err, errMRUnverifiable)
+			} else {
+				evidence = append(evidence, entry)
+			}
 			continue
 		}
 		if pushed.Ahead == 0 {
@@ -75,13 +92,13 @@ func (e *Engine) verifyRunMRs(run domain.Run, gitToken string, pending func(doma
 		}
 	}
 	if len(problems) == 0 {
-		return nil
+		return evidence, nil
 	}
 	err := errors.New(strings.Join(problems, "；"))
 	if unverifiable {
-		return fmt.Errorf("%w：%w", errMRUnverifiable, err)
+		return nil, fmt.Errorf("%w：%w", errMRUnverifiable, err)
 	}
-	return err
+	return nil, err
 }
 
 // mrCoverageProblem returns "" when one of mrs carries tip, else what is wrong.

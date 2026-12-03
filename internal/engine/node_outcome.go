@@ -372,6 +372,12 @@ func (e *Engine) finishAt(id string, generation int, status, msg string) {
 		return
 	}
 	e.stopRunScheduler(id)
+	var codeupWork codeupWorkReader
+	if status == "succeeded" {
+		if current, ok := e.repo.RunProgress(id); ok && !domain.TerminalRunStatus(current.Status) && current.Generation == generation && current.ExecutionContext.IssueID != "" && current.ExecutionContext.ParentRunID == "" && !current.ExecutionContext.IsEvolutionReplay() && !hasActiveNode(current) && (current.OwnerInstanceID == "" || e.ownsRun(current)) {
+			codeupWork = e.captureCodeupDeliveryWork(current)
+		}
+	}
 	ignored := false
 	var delivered *domain.Run
 	var deliveredAt time.Time
@@ -411,7 +417,18 @@ func (e *Engine) finishAt(id string, generation int, status, msg string) {
 	}
 	// Resolving MRs calls Gongfeng, so it runs outside the run state lock.
 	if delivered != nil {
-		_ = e.repo.MarkIssueDeliveredFromSOPMRs(delivered.ExecutionContext.IssueID, e.deliveryMRsFromRun(*delivered), deliveredAt)
+		if handled, err := e.completeCodeupRunDelivery(*delivered, deliveredAt, codeupWork); handled {
+			if err != nil {
+				log.Printf("Codeup LOOP delivery run=%s: %v", id, err)
+				e.updateRun(id, func(r *domain.Run) {
+					if r.Generation == delivered.Generation && r.Status == "succeeded" {
+						e.event(r, "", "delivery.codeup.failed", err.Error())
+					}
+				})
+			}
+		} else {
+			_ = e.repo.MarkIssueDeliveredFromSOPMRs(delivered.ExecutionContext.IssueID, e.deliveryMRsFromRun(*delivered), deliveredAt)
+		}
 	}
 	// Failed runs can be retried in the same workspace. Successful and
 	// cancelled runs release their workspace immediately to keep control-plane

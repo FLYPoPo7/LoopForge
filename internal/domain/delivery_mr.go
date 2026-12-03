@@ -26,6 +26,8 @@ type DeliveryMR struct {
 	// HeadSHA is the source commit a live lookup reports; empty when the host
 	// response carries none.
 	HeadSHA string `json:"-"`
+	// Codeup open MRs also require the same repository API's current branch tip.
+	SourceBranchHeadSHA string `json:"-"`
 }
 
 // BranchMRQuery asks the host for the MRs from one work branch into one target
@@ -212,6 +214,10 @@ func ResolveRunDeliveryMRs(run Run, byBranch func(RepositoryContext) (DeliveryMR
 		out := []DeliveryMR{}
 		seen := map[string]bool{}
 		add := func(mr DeliveryMR) {
+			// Codeup requires platform verification, never URL fallback.
+			if strings.HasPrefix(mr.Project, MRProjectCodeup) {
+				return
+			}
 			project := strings.ToLower(mr.Project)
 			if !seen[project] {
 				seen[project] = true

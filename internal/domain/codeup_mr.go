@@ -2,8 +2,10 @@ package domain
 
 import (
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Codeup identities occupy the existing delivery project field without posing
@@ -47,4 +49,50 @@ func parseCodeupMRURL(raw string) (project string, iid int, link string, ok bool
 	}
 	// Preserve the actual API-returned URL, including its supported web route.
 	return project, iid, strings.TrimSpace(raw), true
+}
+
+// CodeupMRVerification is control-plane evidence, never an Agent decision or
+// report. It lives in the existing node payload (no new table/column) so a
+// restart cannot turn manual approval or artifact URLs into remote success.
+// Entries include unchanged repositories; Passed is set only for a full gate.
+type CodeupMRVerification struct {
+	CheckedAt         time.Time                  `json:"checkedAt"`
+	ResponsibleUserID int64                      `json:"responsibleUserId"`
+	Attempt           int                        `json:"attempt"`
+	Passed            bool                       `json:"passed"`
+	Repositories      []CodeupVerifiedRepository `json:"repositories"`
+}
+
+type CodeupVerifiedRepository struct {
+	RepositoryID string     `json:"repositoryId"`
+	Project      string     `json:"project"`
+	SourceBranch string     `json:"sourceBranch"`
+	TargetBranch string     `json:"targetBranch"`
+	LocalTip     string     `json:"localTip"`
+	PushedTip    string     `json:"pushedTip"`
+	Ahead        int        `json:"ahead"`
+	MR           DeliveryMR `json:"mr"`
+}
+
+// SameCodeupDeliveryExecution binds observations and registration to the same
+// execution. Terminal settlement may change Run.Status or telemetry revisions;
+// repository/executor ownership and node attempts/evidence must stay identical.
+func SameCodeupDeliveryExecution(expected, current Run) bool {
+	a, b := expected.ExecutionContext, current.ExecutionContext
+	if expected.ID != current.ID || expected.Generation != current.Generation || a.IssueID != b.IssueID || a.ProjectID != b.ProjectID || a.ResponsibleUserID != b.ResponsibleUserID || a.ExecutionMode != b.ExecutionMode || a.ExecutionRunnerID != b.ExecutionRunnerID || a.RunnerWorkspaceLayout != b.RunnerWorkspaceLayout || a.WorkspaceRunID != b.WorkspaceRunID || a.ParentRunID != b.ParentRunID || expected.WorkspaceHost != current.WorkspaceHost || expected.WorkspaceRoot != current.WorkspaceRoot || !reflect.DeepEqual(expected.RepositoryContexts(), current.RepositoryContexts()) || len(expected.Nodes) != len(current.Nodes) {
+		return false
+	}
+	for id, before := range expected.Nodes {
+		after := current.Nodes[id]
+		if before == nil || after == nil {
+			if before != nil || after != nil {
+				return false
+			}
+			continue
+		}
+		if before.Status != after.Status || before.Attempt != after.Attempt || !before.StartedAt.Equal(after.StartedAt) || !before.FinishedAt.Equal(after.FinishedAt) || !reflect.DeepEqual(before.CodeupMRVerification, after.CodeupMRVerification) {
+			return false
+		}
+	}
+	return true
 }

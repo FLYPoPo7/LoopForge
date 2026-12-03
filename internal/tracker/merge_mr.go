@@ -185,6 +185,9 @@ func (s *Service) FindBranchMR(project, sourceBranch string) (domain.DeliveryMR,
 // with, else the Owner of the run's project; Gongfeng uses the MCP binding of
 // the run's project.
 func (s *Service) FindBranchMRsInto(q domain.BranchMRQuery) ([]domain.DeliveryMR, error) {
+	if strings.HasPrefix(q.RemoteProject, domain.MRProjectCodeup) {
+		return s.findCodeupBranchMRs(q)
+	}
 	project := strings.TrimSpace(q.RemoteProject)
 	src, target := strings.TrimSpace(q.SourceBranch), strings.TrimSpace(q.TargetBranch)
 	if project == "" || src == "" || target == "" {

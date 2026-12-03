@@ -182,6 +182,10 @@ type NodeRun struct {
 	// Usage until a session result replaces it with authoritative totals.
 	UsageStreamCursors map[string]TokenUsage `json:"usageStreamCursors,omitempty"`
 	UsagePending       map[string]TokenUsage `json:"usagePending,omitempty"`
+
+	// Platform-owned remote MR evidence; absent for legacy runs.
+	// Human approval never sets its Passed flag.
+	CodeupMRVerification *CodeupMRVerification `json:"codeupMRVerification,omitempty"`
 }
 
 // Question is what the node asks a human to supply: the actionRequired of

@@ -387,7 +387,7 @@ func (r *DeliveryRepo) ReconcileCompletedDeliveries() error {
 			continue
 		}
 		run, ok := r.runs.Run(task.RunID)
-		if !ok || run.Status != "succeeded" {
+		if !ok || run.Status != "succeeded" || codeupRunNeedsVerifiedDelivery(run) {
 			continue
 		}
 		at := run.UpdatedAt
@@ -557,7 +557,7 @@ func (r *DeliveryRepo) recoverUnlinkedDeliveryMRs(issue domain.Issue) []domain.D
 		return nil
 	}
 	run, ok := r.runs.Run(task.RunID)
-	if !ok || run.Status != "succeeded" {
+	if !ok || run.Status != "succeeded" || codeupRunNeedsVerifiedDelivery(run) {
 		return nil
 	}
 	return domain.ResolveRunDeliveryMRs(run, nil)

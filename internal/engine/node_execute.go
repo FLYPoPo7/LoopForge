@@ -347,6 +347,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	defer unlock()
 	executionGeneration := currentLease.Generation
 	executionAttempt := 0
+	codeupProvenance := e.initialCodeupMRVerification(currentLease, wf, node)
 	started := false
 	e.updateRun(runID, func(r *domain.Run) {
 		nr := r.Nodes[node.ID]
@@ -367,6 +368,11 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		executionAttempt = nr.Attempt
 		nr.StartedAt = time.Now().UTC()
 		nr.GateResult = nil
+		nr.CodeupMRVerification = codeupProvenance
+		if nr.CodeupMRVerification != nil {
+			nr.CodeupMRVerification.Attempt = nr.Attempt
+			nr.CodeupMRVerification.ResponsibleUserID = r.ExecutionContext.ResponsibleUserID
+		}
 		e.event(r, node.ID, "node.started", node.Name+" 开始执行")
 	})
 	if !started {
@@ -979,6 +985,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	}
 	for iteration := 1; iteration <= maxIterations; iteration++ {
 		lastIteration = iteration
+		if checkErr := e.beginCodeupMRVerification(runID, node.ID, executionGeneration, executionAttempt, gates); checkErr != nil {
+			err, failedAction = fmt.Errorf("保存 Codeup MR 核验边界失败：%w", checkErr), "human"
+			break
+		}
 		if requiresSubmit {
 			e.updateRun(runID, func(r *domain.Run) {
 				if nr := r.Nodes[node.ID]; nr != nil {
@@ -1096,18 +1106,35 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 					continue
 				}
 				if strings.EqualFold(gate.Mode, domain.VerificationModeMR) {
+					if checkErr := e.beginCodeupMRVerification(runID, node.ID, executionGeneration, executionAttempt, []verificationRun{candidate}); checkErr != nil {
+						err, failedAction = fmt.Errorf("保存 Codeup MR 核验边界失败：%w", checkErr), "human"
+						break
+					}
 					live, _ := e.repo.RunProgress(runID)
-					mrErr := e.verifyRunMRs(live, gitTok, func(rc domain.RepositoryContext) (pushedWork, error) {
+					codeupEvidence, mrErr := e.verifyRunMRsWithEvidence(live, gitTok, func(rc domain.RepositoryContext) (pushedWork, error) {
 						target := executionTarget{Scope: domain.ExecutionScopeRepositories, Repository: &rc}
-						out, execErr := gateExec(mrPendingCommand, target, executionTargetSink(func(event domain.TelemetryEvent) {
+						command := mrPendingCommand
+						_, isCodeup := e.codeupMRProject(live, rc)
+						if isCodeup {
+							command = codeupMRPendingCommand(rc)
+						}
+						out, execErr := gateExec(command, target, executionTargetSink(func(event domain.TelemetryEvent) {
 							event.Category = "verification"
 							sink(event)
 						}, target))
 						if execErr != nil {
 							return pushedWork{}, execErr
 						}
+						if isCodeup {
+							return parseCodeupMRPending(out)
+						}
 						return parseMRPending(out)
 					})
+					if mrErr == nil {
+						if saveErr := e.saveCodeupMRVerification(runID, node.ID, executionGeneration, executionAttempt, codeupEvidence); saveErr != nil {
+							mrErr = fmt.Errorf("%w：保存 Codeup MR 证据失败：%v", errMRUnverifiable, saveErr)
+						}
+					}
 					if mrErr != nil {
 						e.observe(runID, node.ID, domain.TelemetryEvent{Category: "verification", Name: "gate.mr.failed", Phase: "finish", Level: "error", Message: "门禁未通过：" + gate.Name, Attributes: map[string]any{"gateId": gate.ID, "gateName": gate.Name, "iteration": iteration, "detail": mrErr.Error()}})
 						err = fmt.Errorf("verification %s: %w", gate.Name, mrErr)

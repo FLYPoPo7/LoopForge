@@ -70,18 +70,19 @@ type MergeRequest struct {
 	Author    struct {
 		UserID string `json:"userId"`
 	} `json:"author"`
-	SourceHeadSHA   string `json:"-"`
-	LocalID         int    `json:"localId"`
-	Title           string `json:"title"`
-	Description     string `json:"description"`
-	WebURL          string `json:"webUrl"`
-	DetailURL       string `json:"detailUrl"`
-	SourceBranch    string `json:"sourceBranch"`
-	TargetBranch    string `json:"targetBranch"`
-	SourceProjectID int64  `json:"sourceProjectId"`
-	TargetProjectID int64  `json:"targetProjectId"`
-	Status          string `json:"status"`
-	State           string `json:"state"`
+	SourceHeadSHA       string `json:"-"`
+	SourceBranchHeadSHA string `json:"-"`
+	LocalID             int    `json:"localId"`
+	Title               string `json:"title"`
+	Description         string `json:"description"`
+	WebURL              string `json:"webUrl"`
+	DetailURL           string `json:"detailUrl"`
+	SourceBranch        string `json:"sourceBranch"`
+	TargetBranch        string `json:"targetBranch"`
+	SourceProjectID     int64  `json:"sourceProjectId"`
+	TargetProjectID     int64  `json:"targetProjectId"`
+	Status              string `json:"status"`
+	State               string `json:"state"`
 }
 
 // validated selects an actual MR link returned by Codeup. In live responses,
@@ -221,7 +222,9 @@ func request(ctx context.Context, client *http.Client, token, method, endpoint s
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return nil, fmt.Errorf("Codeup MR API 返回 HTTP %d，请检查个人令牌、仓库及合并请求权限", res.StatusCode)
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out); err != nil {
+	bodyBytes, readErr := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
+	decoder := json.NewDecoder(bytes.NewReader(bodyBytes))
+	if readErr != nil || len(bodyBytes) > 4<<20 || decoder.Decode(out) != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("Codeup MR API 响应无效；请先在 Codeup 核对结果")
 	}
 	return res.Header, nil
