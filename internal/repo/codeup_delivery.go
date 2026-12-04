@@ -23,7 +23,7 @@ func (r *DeliveryRepo) updateCodeupMRDeliveryState(project string, iid int, stat
 			issue, ok := delivery.issues.Issue(previous.IssueID)
 			if ok && issue.DeliveryState == "merged" {
 				for _, mr := range issue.DeliveryMRList() {
-					if domain.SameGongfengMR(mr.URL, previous.MRURL) && mr.State == delivery.classifyMRDelivery(domain.MRDeliveryState{MRProject: project, State: state, TargetBranch: target}) {
+					if domain.SameGongfengMR(mr.URL, previous.MRURL) && mr.State == delivery.classifyMRDelivery(domain.MRDeliveryState{MRIID: iid, IssueID: previous.IssueID, MRProject: project, State: state, TargetBranch: target}) {
 						return delivery.recordMRState(project, iid, state, target, mergedAt, checkedAt)
 					}
 				}
@@ -36,11 +36,34 @@ func (r *DeliveryRepo) updateCodeupMRDeliveryState(project string, iid int, stat
 // Codeup repositories retain their Git-only transport identity. Match their
 // clone host/path rather than assigning a Gongfeng/GitLab project identity.
 func (r *DeliveryRepo) codeupDeliveryBranches(project string) (defaultBranch, integrate string, ok bool) {
+	return r.codeupDeliveryBranchesForIssue(project, "", 0)
+}
+
+func (r *DeliveryRepo) codeupDeliveryBranchesForIssue(project, issueID string, iid int) (defaultBranch, integrate string, ok bool) {
 	host, path, valid := domain.CodeupMRProject(project)
 	if !valid {
 		return "", "", false
 	}
+	var issue domain.Issue
+	repositoryID := ""
+	if issueID != "" {
+		var found bool
+		issue, found = r.issues.Issue(issueID)
+		if !found {
+			return "", "", false
+		}
+		for _, mr := range issue.DeliveryMRList() {
+			if mr.Project == project && (iid <= 0 || mr.IID == iid) {
+				repositoryID = mr.RepositoryID
+				break
+			}
+		}
+	}
+	matches := 0
 	for _, repository := range r.catalog.Repositories() {
+		if issueID != "" && (repository.ProjectID != issue.ProjectID || repositoryID != "" && repository.ID != repositoryID) {
+			continue
+		}
 		var remoteHost, remotePath string
 		if remote, err := gitwork.ParseSSHRemote(repository.CloneURL); err == nil {
 			remoteHost, remotePath = remote.Host, remote.Path
@@ -50,10 +73,14 @@ func (r *DeliveryRepo) codeupDeliveryBranches(project string) (defaultBranch, in
 		}
 		remotePath = strings.TrimSuffix(strings.Trim(remotePath, "/"), ".git")
 		if remoteHost == host && remotePath == path {
-			return strings.TrimSpace(repository.DefaultBranch), strings.TrimSpace(repository.IntegrateBranch), true
+			defaultBranch, integrate = strings.TrimSpace(repository.DefaultBranch), strings.TrimSpace(repository.IntegrateBranch)
+			matches++
+			if issueID == "" {
+				return defaultBranch, integrate, true
+			}
 		}
 	}
-	return "", "", false
+	return defaultBranch, integrate, matches == 1
 }
 
 // MarkIssueDeliveredFromSOPCodeupMRs reuses SOP completion and MR state rows.

@@ -66,8 +66,11 @@ func (in CreateMRInput) Validate() error {
 }
 
 type MergeRequest struct {
-	CreatedAt time.Time `json:"createdAt"`
-	Author    struct {
+	AllRequirementsPass         *bool     `json:"allRequirementsPass"`
+	ConflictCheckStatus         string    `json:"conflictCheckStatus"`
+	SupportMergeFastForwardOnly bool      `json:"supportMergeFastForwardOnly"`
+	CreatedAt                   time.Time `json:"createdAt"`
+	Author                      struct {
 		UserID string `json:"userId"`
 	} `json:"author"`
 	SourceHeadSHA       string `json:"-"`

@@ -457,6 +457,7 @@ type issueRoute struct {
 }
 
 var issueRoutes = map[string]issueRoute{
+	"/api/issues/:id/codeup-mrs/:mrIndex": {handle: issuesHandlers.codeupIssueMR, methods: []string{http.MethodGet, http.MethodPost}},
 	"/api/issues/:id":                     {handle: issuesHandlers.issueDetail, methods: []string{http.MethodGet, http.MethodDelete}},
 	"/api/issues/:id/images/:imageId":     {handle: issuesHandlers.issueImage, methods: []string{http.MethodGet}},
 	"/api/issues/:id/comments":            {handle: issuesHandlers.addIssueComment, methods: []string{http.MethodPost}},

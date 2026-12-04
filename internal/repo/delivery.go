@@ -127,15 +127,17 @@ func (r *DeliveryRepo) updateMRDeliveryState(project string, iid int, state stri
 	if err := r.recordMRState(project, iid, state, targetBranch, mergedAt, checkedAt); err != nil {
 		return err
 	}
-	classified := r.classifyMRDelivery(domain.MRDeliveryState{
-		MRProject:    project,
-		State:        state,
-		TargetBranch: targetBranch,
-	})
 	existing, ok := r.mrDeliveryState(project, iid)
 	if !ok {
 		return nil
 	}
+	classified := r.classifyMRDelivery(domain.MRDeliveryState{
+		MRIID:        iid,
+		IssueID:      existing.IssueID,
+		MRProject:    project,
+		State:        state,
+		TargetBranch: targetBranch,
+	})
 	if domain.IsBaselinePromoteIssueID(existing.IssueID) {
 		if classified == "merged" {
 			return r.PromoteIntegratedIssuesIfBaselineLanded(project, checkedAt)
@@ -625,6 +627,11 @@ func (r *DeliveryRepo) lookupMRDeliveryState(mrURL string) string {
 
 func (r *DeliveryRepo) classifyMRDelivery(st domain.MRDeliveryState) string {
 	def, integ := r.branchContextForMRProject(st.MRProject)
+	if strings.HasPrefix(st.MRProject, domain.MRProjectCodeup) && st.IssueID != "" && !domain.IsBaselinePromoteIssueID(st.IssueID) {
+		if scopedDef, scopedInteg, ok := r.codeupDeliveryBranchesForIssue(st.MRProject, st.IssueID, st.MRIID); ok {
+			def, integ = scopedDef, scopedInteg
+		}
+	}
 	return domain.ClassifyMRDeliveryState(st.State, st.TargetBranch, def, integ)
 }
 
