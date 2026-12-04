@@ -202,6 +202,12 @@ func mrListHasNext(headers http.Header, page, count int) (bool, error) {
 }
 
 func request(ctx context.Context, client *http.Client, token, method, endpoint string, body []byte, out any) (http.Header, error) {
+	// A read retry shares one client timeout through response consumption.
+	if method == http.MethodGet && client.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, client.Timeout)
+		defer cancel()
+	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("无效的 Codeup MR 请求")
@@ -214,7 +220,7 @@ func request(ctx context.Context, client *http.Client, token, method, endpoint s
 	// Keep redirects closed even when a caller supplies another client.
 	bounded := *client
 	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := bounded.Do(req)
+	res, err := doMRRequest(&bounded, req)
 	if err != nil {
 		return nil, errors.New("Codeup MR 请求失败，请检查网络、API 主机授权；创建结果不确定时先核对已有 MR")
 	}
