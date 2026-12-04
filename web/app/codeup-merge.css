@@ -1,0 +1,36 @@
+.codeup-merge-dialog{width:min(1100px,94vw);max-height:92vh;padding:0;border:1px solid var(--hui-border,#e5e5e8);border-radius:16px;background:var(--hui-surface,#fff);color:var(--hui-text,#18181b);box-shadow:0 20px 70px #0004}
+.codeup-merge-dialog::backdrop{background:#0005}
+.codeup-merge-dialog>header,.codeup-merge-dialog>footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:var(--hui-surface,#fff)}
+.codeup-merge-dialog>header{border-bottom:1px solid var(--hui-border,#e5e5e8)}
+.codeup-merge-dialog>footer{border-top:1px solid var(--hui-border,#e5e5e8);position:sticky;bottom:0;flex-wrap:wrap}
+.codeup-merge-dialog>footer>div{display:flex;gap:10px;margin-left:auto}
+.codeup-merge-dialog>footer p{font-size:13px;margin:0;flex:1;min-width:180px;overflow-wrap:anywhere}
+.codeup-merge-body{padding:20px;max-height:calc(92vh - 150px);overflow:auto;overscroll-behavior:contain}
+.codeup-merge-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.codeup-merge-heading h2{font-size:20px;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.codeup-merge-branches{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0 8px;overflow-wrap:anywhere}
+.codeup-merge-shas{display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--hui-muted,#71717a);font-size:12px}
+.codeup-merge-shas code{overflow-wrap:anywhere}
+.codeup-merge-checks,.codeup-merge-notice{font-size:13px;margin:14px 0}
+.codeup-merge-notice{padding:10px 12px;border:1px solid var(--hui-border,#e5e5e8);border-radius:10px}
+.codeup-merge-description,.codeup-merge-commits,.codeup-merge-file{border:1px solid var(--hui-border,#e5e5e8);border-radius:10px;margin:10px 0;overflow:hidden}
+.codeup-merge-dialog summary{cursor:pointer;padding:12px;overflow-wrap:anywhere;font-size:13px}
+.codeup-merge-dialog pre{margin:0;padding:12px;overflow:auto;max-height:520px;font-size:12px;line-height:1.65;background:var(--hui-soft,#f6f6f6);white-space:pre}
+.codeup-merge-description pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.codeup-merge-commits>div{font-size:13px;padding:8px 12px;overflow-wrap:anywhere}
+.codeup-merge-file summary span{margin-left:12px;font-size:12px;color:var(--hui-muted,#71717a)}
+.codeup-merge-body h3{font-size:14px;margin:20px 0 10px}
+.codeup-merge-options{display:grid;gap:14px;margin-top:20px;padding-top:18px;border-top:1px solid var(--hui-border,#e5e5e8)}
+.codeup-merge-options>label:not(.codeup-merge-ack){display:grid;gap:6px;font-size:13px}
+.codeup-merge-ack{display:flex;align-items:flex-start;gap:8px;font-size:13px}
+@media(max-width:720px){.codeup-merge-dialog{width:96vw;max-height:94vh}.codeup-merge-body{padding:14px;max-height:calc(94vh - 170px)}.codeup-merge-dialog>header,.codeup-merge-dialog>footer{padding:12px 14px}.codeup-merge-heading h2{font-size:17px}}
+
+.codeup-merge-dialog .button{height:32px;padding:0 12px;border:1px solid var(--hui-border-strong);border-radius:7px;background:var(--hui-surface);color:var(--hui-text);box-shadow:none;font:500 13px/1 var(--hui-sans);transform:none}
+.codeup-merge-dialog .button.small{height:28px}
+.codeup-merge-dialog .button:hover{background:var(--hui-soft);transform:none;box-shadow:none}
+.codeup-merge-dialog .button.primary{background:var(--hui-accent);border-color:var(--hui-accent);color:var(--hui-on-accent)}
+.codeup-merge-dialog .button.primary:hover{background:var(--hui-accent-hover)}
+.codeup-merge-dialog .button:focus-visible{outline:2px solid var(--hui-focus-ring);outline-offset:2px}
+.codeup-merge-dialog .muted{color:var(--hui-muted);font-size:13px}
+.codeup-merge-dialog textarea{box-sizing:border-box;width:100%;resize:vertical;border:1px solid var(--hui-border-strong);border-radius:8px;background:var(--hui-surface);color:var(--hui-text);font:400 13px/1.5 var(--hui-sans);padding:8px 10px;outline:0}
+.codeup-merge-dialog textarea:focus{border-color:var(--hui-accent);box-shadow:0 0 0 3px var(--hui-accent-soft)}
