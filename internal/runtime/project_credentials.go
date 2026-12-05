@@ -38,7 +38,7 @@ func projectCommandEnvironment(ctx context.Context, command CommandSpec, profile
 		})
 	}
 	if len(env) == 0 {
-		return command, nil
+		return WithCodexGitEnvironment(command), nil
 	}
 	occupied := make(map[string]struct{}, len(profile)+len(command.environment))
 	for name := range profile {
@@ -57,9 +57,7 @@ func projectCommandEnvironment(ctx context.Context, command CommandSpec, profile
 		}
 	}
 	command.projectCredentialEnv = env
-	if command.Provider == "codex" && !command.NetworkIsolated {
-		command.Argv = withCodexProjectCredentialEnv(command.Argv, env)
-	}
+	command = WithCodexGitEnvironment(command)
 	if command.environment["OTEL_LOG_TOOL_DETAILS"] != "" {
 		command.environment = mergeEnvironmentMaps(command.environment, map[string]string{"OTEL_LOG_TOOL_DETAILS": "0"})
 	}
@@ -136,4 +134,16 @@ func redactCredentialJSON(value any, mask func(string) string) any {
 		}
 	}
 	return value
+}
+
+// PrepareHostProjectCommand applies the same validation, shell policy and output
+// redaction as Sandbox.Exec for a Runner that launches directly on its host.
+func PrepareHostProjectCommand(ctx context.Context, command CommandSpec) (CommandSpec, func(string) string, error) {
+	bound, err := projectCommandEnvironment(ctx, command, nil)
+	if err != nil {
+		return CommandSpec{}, nil, err
+	}
+	bound.environment = mergeEnvironmentMaps(bound.environment, bound.projectCredentialEnv)
+	bound.credentialEnvKeys = append(bound.credentialEnvKeys, slices.Collect(maps.Keys(bound.projectCredentialEnv))...)
+	return bound, projectCredentialRedactor(bound.projectCredentialEnv), nil
 }

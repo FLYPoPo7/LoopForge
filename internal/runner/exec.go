@@ -353,6 +353,10 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 	for _, env := range extraEnv {
 		command = flowruntime.WithCommandEnvironment(command, env)
 	}
+	command, redact, err := flowruntime.PrepareHostProjectCommand(ctx, command)
+	if err != nil {
+		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}
+	}
 	command, closeCodex, err := flowruntime.PrepareCodexSOPCommand(dir, command)
 	if err != nil {
 		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}
@@ -375,8 +379,15 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 	}
 	setProcessGroup(cmd)
 	stdoutWriter := newLineStreamWriter("stdout", batcher)
-	stdoutWriter.translate = func(line string) string { return flowruntime.CodexSOPOutput(command, line) }
+	stdoutWriter.translate = func(line string) string {
+		line = flowruntime.CodexSOPOutput(command, line)
+		if redact != nil {
+			line = redact(line)
+		}
+		return line
+	}
 	stderrWriter := newLineStreamWriter("stderr", batcher)
+	stderrWriter.translate = redact
 	cmd.Stdout = stdoutWriter
 	cmd.Stderr = stderrWriter
 	// Bound how long os/exec waits for inherited stdout/stderr descriptors

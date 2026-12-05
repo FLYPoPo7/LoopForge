@@ -79,6 +79,10 @@ func TestCodexSOPGitBindingWiresTheShellAfterCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bound, err = projectCommandEnvironment(t.Context(), bound, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	names := codexGitAllowedNames(t, bound)
 	if !slices.Contains(names, SessionGatewayEnv) || !slices.Contains(names, "GIT_CONFIG_KEY_1") || bound.environment["GIT_CONFIG_COUNT"] != "2" {
 		t.Fatal("binding was applied before the relay/helper existed")
@@ -112,6 +116,7 @@ type codexGitLegacyCoreSandbox struct {
 
 func (s *codexGitLegacyCoreSandbox) Exec(ctx context.Context, command CommandSpec, sink EventSink) (string, error) {
 	if s.legacyCore {
+		command.codexWorkflow = false // emulate the pre-adapter core-only shell
 		last := command.Argv[len(command.Argv)-1]
 		command.Argv = append(append(append([]string{}, command.Argv[:len(command.Argv)-1]...), "-c", `shell_environment_policy.inherit="core"`), last)
 	}
@@ -267,4 +272,107 @@ print("CODEUP_CREDENTIAL_OK")
 		return nil
 	})
 	t.Log("real app-server: reproduced core-only failure and resumed the same thread successfully; git credential fill, secret exclusion, host/protocol isolation and token non-persistence verified")
+}
+
+func TestCodexSOPGitAndProjectPolicyComposeAfterSSH(t *testing.T) {
+	_, command := codexSOPTestCommand(t, "")
+	command.environment = map[string]string{
+		SessionGatewayEnv: "http://relay/capability", "GIT_CONFIG_COUNT": "3",
+		"GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
+		"GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": "!helper",
+		"GIT_CONFIG_KEY_2": "url.ssh://alias/repo.insteadOf", "GIT_CONFIG_VALUE_2": "ssh://git@host/repo",
+		"GIT_SSH_COMMAND": "ssh -F /runtime/config", "GIT_SSH_VARIANT": "ssh", "GIT_ALLOW_PROTOCOL": "https:ssh",
+		"CODEX_API_KEY": "model-secret", "SSH_AUTH_SOCK": "/host/agent", "GIT_CONFIG_KEY_9": "unbound",
+	}
+	ctx := WithProjectCredentialEnv(t.Context(), map[string]string{"PROJECT_SERVICE_CREDENTIAL": "project-secret"})
+	bound, err := projectCommandEnvironment(ctx, command, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := codexGitAllowedNames(t, bound)
+	for _, key := range []string{SessionGatewayEnv, "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_ALLOW_PROTOCOL", "PROJECT_SERVICE_CREDENTIAL"} {
+		if !slices.Contains(names, key) {
+			t.Errorf("missing %s in %v", key, names)
+		}
+	}
+	for _, key := range []string{"CODEX_API_KEY", "SSH_AUTH_SOCK", "GIT_CONFIG_KEY_9"} {
+		if slices.Contains(names, key) {
+			t.Errorf("unbound %s exposed", key)
+		}
+	}
+	if !containsArgPair(bound.Argv, "-c", "shell_environment_policy.ignore_default_excludes=true") {
+		t.Fatal("default KEY/TOKEN exclusion still enabled")
+	}
+	for _, value := range []string{"model-secret", "project-secret", "capability", "/runtime/config", "!helper"} {
+		if strings.Contains(strings.Join(bound.Argv, " "), value) {
+			t.Errorf("binding value leaked: %s", value)
+		}
+	}
+	for _, args := range [][]string{
+		{"-c", `shell_environment_policy.include_only=["PATH"]`},
+		{`--config=shell_environment_policy.filters={PATH = "include"}`},
+		{`-cshell_environment_policy={inherit = "none"}`},
+		{"-c", `shell_environment_policy.inherit="none"`},
+		{`--config=shell_environment_policy.inherit="all"`},
+		{"-c", "shell_environment_policy.ignore_default_excludes=false"},
+	} {
+		explicit := command
+		explicit.Argv = append(append(append([]string{}, command.Argv[:len(command.Argv)-1]...), args...), command.Argv[len(command.Argv)-1])
+		got, err := projectCommandEnvironment(ctx, explicit, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Argv, explicit.Argv) {
+			t.Errorf("executor policy replaced: %v", args)
+		}
+	}
+}
+
+// Docker is deliberately a CLI/RPC fixture here; no live daemon is required.
+func TestCodexSOPDockerGitProjectCredentialForwarding(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 required")
+	}
+	useFakeCommands(t, map[string]string{"docker": "#!" + python + "\n" + `import os,sys,json
+args=sys.argv[1:]
+assert args[:2]==["exec","-i"],args
+assert "PROJECT_SERVICE_CREDENTIAL" in args
+assert not any("fixture-project-private" in x for x in args)
+assert os.environ.get("PROJECT_SERVICE_CREDENTIAL")=="fixture-project-private"
+i=args.index("/fixture/codex")
+cli=args[i:]
+prefix="shell_environment_policy.include_only="
+names=json.loads(next(x[len(prefix):] for x in cli if x.startswith(prefix)))
+for key in ["AGENTFLOW_SESSION_GATEWAY","GIT_CONFIG_KEY_2","GIT_CONFIG_VALUE_2","GIT_SSH_COMMAND","GIT_SSH_VARIANT","PROJECT_SERVICE_CREDENTIAL"]:
+ assert key in names,(key,names)
+assert "CODEX_API_KEY" not in names
+assert "shell_environment_policy.ignore_default_excludes=true" in cli
+for line in sys.stdin:
+ r=json.loads(line);m=r.get("method")
+ if m=="initialize":print(json.dumps({"id":1,"result":{}}),flush=True)
+ elif m=="thread/start":print(json.dumps({"id":2,"result":{"thread":{"id":"docker-thread"},"approvalsReviewer":"user","approvalPolicy":{"granular":{}}}}),flush=True)
+ elif m=="turn/start":
+  print(json.dumps({"id":3,"result":{"turn":{"id":"docker-turn"}}}),flush=True)
+  print(json.dumps({"method":"item/completed","params":{"threadId":"docker-thread","turnId":"docker-turn","item":{"type":"agentMessage","text":"docker-binding-ok"}}}),flush=True)
+  print(json.dumps({"method":"turn/completed","params":{"threadId":"docker-thread","turn":{"id":"docker-turn","status":"completed"}}}),flush=True)
+`})
+	workspace := t.TempDir()
+	_, command := codexSOPTestCommand(t, "")
+	command.Argv[0] = "/fixture/codex"
+	command.environment = map[string]string{"HOME": workspace, "CODEX_HOME": filepath.Join(workspace, ".codex"), SessionGatewayEnv: "http://relay/capability", "GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_2": "url.ssh://alias/repo.insteadOf", "GIT_CONFIG_VALUE_2": "ssh://git@host/repo", "GIT_SSH_COMMAND": "ssh -F /workspace/.agentflow/runtime/config", "GIT_SSH_VARIANT": "ssh", "CODEX_API_KEY": "model-private"}
+	command.credentialEnvKeys = []string{"CODEX_API_KEY"}
+	ctx := WithProjectCredentialEnv(t.Context(), map[string]string{"PROJECT_SERVICE_CREDENTIAL": "fixture-project-private"})
+	sb := &dockerSandbox{name: "fixture", workspace: workspace}
+	observer := NewProtocolObserver(domain.ExecutorDefinition{Kind: "codex", Protocol: "jsonl"}, nil)
+	command, closeInput, err := observer.OpenSOPInput(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+	_, err = sb.execOnce(ctx, command, observer.Handle)
+	observer.Finalize(err == nil)
+	if err != nil || observer.SOPResultError() != nil || observer.VisibleOutput() != "docker-binding-ok" {
+		t.Fatalf("Docker forwarding err=%v protocol=%v output=%q", err, observer.SOPResultError(), observer.VisibleOutput())
+	}
 }

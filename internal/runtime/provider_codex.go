@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -162,6 +163,9 @@ func withCodexIsolationEnv(argv []string, overlay map[string]string) []string {
 func withCodexProjectCredentialEnv(argv []string, env map[string]string) []string {
 	// Match UNIX_CORE_ENV_VARS in the Codex protocol crate.
 	keys := []string{"HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TEMP", "TMP", "TMPDIR", "USER"}
+	if runtime.GOOS == "windows" {
+		keys = append(keys, "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA", "LOCALAPPDATA", "APPDATA", "POWERSHELL", "PWSH")
+	}
 	const setOverride = "shell_environment_policy.set"
 	var setKeys []string
 	core := -1
@@ -186,7 +190,9 @@ func withCodexProjectCredentialEnv(argv []string, env map[string]string) []strin
 		// An executor can supply its own allow rules. Keep that policy,
 		// including the representation Codex uses for its filters.
 		if key == "shell_environment_policy" || key == "shell_environment_policy.include_only" ||
-			key == "shell_environment_policy.filters" || strings.HasPrefix(key, "shell_environment_policy.filters.") {
+			key == "shell_environment_policy.filters" || strings.HasPrefix(key, "shell_environment_policy.filters.") ||
+			key == "shell_environment_policy.ignore_default_excludes" ||
+			key == "shell_environment_policy.inherit" && override != codexCoreShellEnvironment {
 			return argv
 		}
 		if argv[i-1] == "-c" && override == codexCoreShellEnvironment {
@@ -222,7 +228,7 @@ func withCodexProjectCredentialEnv(argv []string, env map[string]string) []strin
 	slices.Sort(keys)
 	allowlist, _ := json.Marshal(slices.Compact(keys))
 	out := append([]string(nil), argv[:core]...)
-	out = append(out, `shell_environment_policy.inherit="all"`, "-c", "shell_environment_policy.include_only="+string(allowlist))
+	out = append(out, `shell_environment_policy.inherit="all"`, "-c", "shell_environment_policy.ignore_default_excludes=true", "-c", "shell_environment_policy.include_only="+string(allowlist))
 	return append(out, argv[core+1:]...)
 }
 
