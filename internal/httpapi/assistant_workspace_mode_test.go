@@ -658,3 +658,11 @@ func TestPendingNativeApprovalWaitsForTheSpeaker(t *testing.T) {
 		t.Fatalf("pending approval decided without the speaker: %+v", item)
 	}
 }
+
+func TestWorkspacePromptRetainsCodeupBoundariesAndGitAuthor(t *testing.T) {
+	for _, required := range []string{"workbench_codeup_merge_request", "get 按 mrIid 查询", "find 按源/目标分支查找", "只要求查询或复用已有 MR 时不得调用 create", "工具只查询和创建，不登记需求", "按作者、创建时间和本地提交核验", "Codeup MR 状态由平台后台同步", "git credential fill", "git config --local user.name", "user.email", ".loopforge.invalid", "users.noreply.", "/user/emails"} {
+		if !strings.Contains(assistantWorkspaceSystemPrompt, required) {
+			t.Errorf("workspace prompt lost %q", required)
+		}
+	}
+}

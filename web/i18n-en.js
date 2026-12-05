@@ -4525,3 +4525,26 @@ window.LF_I18N_EXACT_EN = {
 // Deployment branding; upstream dictionary entries remain available.
 Object.assign(window.LF_I18N_EN,{"接入平台 MCP（CtcHarness）":"Connect platform MCP (CtcHarness)","CtcHarness 本地账号":"CtcHarness local account","使用访问密钥将 AI 客户端接入 CtcHarness 平台 MCP，或在脚本中调用 REST API。":"Use an access key to connect your AI client to the CtcHarness MCP server or call the REST API from a script.","连接 CtcHarness 平台 MCP":"Connect to CtcHarness MCP"});
 Object.assign(window.LF_I18N_EN,{"使用你的 CtcHarness 账号登录。":"Sign in with your CtcHarness account.","按照这个流程安装、初始化并验证好 CtcHarness MCP：\\n\\n1. 使用 curl 下载 安装流程文件, 禁止使用 fetch：":"Follow this process to install, initialize, and verify CtcHarness MCP:\\n\\n1. Download the install guide with curl (do not use fetch): ","通过 REST API 调用 CtcHarness":"Call CtcHarness via REST API","接入平台 MCP（CtcHarness）":"Connect platform MCP (CtcHarness)","仅保存到 CtcHarness":"Save to CtcHarness only","该需求已在 CtcHarness 中手动关闭。如需继续修改或执行，请先重新打开。":"This requirement was closed manually in CtcHarness. Reopen it to continue editing or running.","由 CtcHarness 用量分析导出。日志与 Trace 请在运行记录中查看。":"Exported from CtcHarness Usage. See logs and traces in Runs.","在群里 @CtcHarness 选 LOOP 就能开跑，输入 / 查看命令":"In a room, @CtcHarness and pick a LOOP to start a run. Type / for commands","发消息，@ 提醒同事或让 CtcHarness 跑 LOOP，/ 查看命令":"Message, @ a teammate or ask CtcHarness to run a LOOP, / for commands","看看 CtcHarness 在群里能做什么":"What CtcHarness can do in a room","我是 CtcHarness，在群里可以这样用我：":"I'm CtcHarness. Here's how to use me in a room:","外部审批 · CtcHarness":"External approval · CtcHarness","CtcHarness · LOOP 驱动的 Agent 交付平台":"CtcHarness · LOOP-driven Agent delivery","CtcHarness · 组队来做":"CtcHarness · assemble a crew","发消息… @CtcHarness 提问或派活，@ LOOP 按流程跑，/ 看命令":"Message… @CtcHarness to ask or hand off work, @ a LOOP for a fixed process, / for commands","CtcHarness 本地账号":"CtcHarness local account","CtcHarness 体验项目":"CtcHarness demo project","30 秒看懂 CtcHarness":"CtcHarness in 30 seconds","了解 CtcHarness 能做什么":"Discover what CtcHarness can do","请先发送或保存当前草稿，再来问问能做什么。":"Send or save your current draft before asking what CtcHarness can do.","使用访问密钥将 AI 客户端接入 CtcHarness 平台 MCP，或在脚本中调用 REST API。":"Use an access key to connect your AI client to the CtcHarness MCP server or call the REST API from a script.","连接 CtcHarness 平台 MCP":"Connect to CtcHarness MCP","需求已在 CtcHarness 中手动关闭，需要继续时先重新打开":"The requirement was closed manually in CtcHarness; reopen it to continue","CtcHarness · AI 协作交付平台":"CtcHarness · AI collaboration and delivery","CtcHarness 工作台":"CtcHarness workspace","CtcHarness 云端":"CtcHarness cloud","CtcHarness · 聊天操作确认":"CtcHarness · Confirm a chat action","CtcHarness · 聊天身份关联":"CtcHarness · Link your chat identity","关联聊天账号 · CtcHarness":"Link a chat account · CtcHarness","CtcHarness · 知识库授权":"CtcHarness · Knowledge authorization","知识库授权已完成 · CtcHarness":"Knowledge authorization finished · CtcHarness","CtcHarness · 工蜂授权":"CtcHarness · Gongfeng authorization","工蜂授权已完成 · CtcHarness":"Gongfeng authorization finished · CtcHarness","确认 Bot 操作 · CtcHarness":"Confirm a bot action · CtcHarness"});
+
+// Codeup review and explicit merge diagnostics.
+Object.assign(window.LF_I18N_EN, {
+  "MR 已合入": "MR merged",
+  "MR 已关闭": "MR closed",
+  "冲突检查未通过或尚未完成": "Conflict check failed or is pending",
+  "Codeup 未返回完整合并检查结果": "Codeup did not return complete merge checks",
+  "评审或检查项尚未通过": "Review or checks have not passed",
+  "MR 或分支提交已变化，请刷新并重新确认": "MR or branch commits changed. Refresh and confirm again.",
+  "MR 尚不满足合并条件": "MR does not meet the merge requirements",
+  "合并确认参数无效": "Invalid merge confirmation",
+  "MR 已合入，本次未重复提交合并": "MR is already merged; no duplicate merge was submitted",
+  "合并请求已提交，远端结果尚未确认，请刷新状态": "Merge submitted; remote result is unconfirmed. Refresh status.",
+  "合并请求已提交，等待 Codeup 确认结果，请刷新状态": "Merge submitted; waiting for Codeup confirmation. Refresh status.",
+  "合并请求已提交，远端状态无效，请刷新核对": "Merge submitted; invalid remote state. Refresh to verify.",
+  "合并请求已提交，但返回的 MR 归属变化，请刷新核对": "Merge submitted; returned MR ownership changed. Refresh to verify.",
+  "合并结果未确认，请刷新状态后再决定是否重试": "Merge result unconfirmed. Refresh before deciding to retry.",
+  "远端 MR 已合入，本地交付同步尚未完成，请刷新需求稍后核对": "Remote MR merged; local delivery sync is pending. Refresh the requirement later.",
+  "登录账号已变化，请重新查看 MR 并确认": "Signed-in account changed. Review the MR and confirm again.",
+  "当前账号尚未配置此主机的 Codeup 个人令牌": "Your current account has no Codeup personal token for this host",
+  "请先登录并配置自己的 Codeup 个人令牌": "Sign in and configure your own Codeup personal token",
+  "MR 没有匹配的交付登记，请先核对需求关联": "MR has no matching delivery registration. Check the requirement association first."
+});

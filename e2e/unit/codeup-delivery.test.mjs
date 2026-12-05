@@ -15,6 +15,7 @@ function harness(){
  const dom=new JSDOM('<!doctype html><body></body>',{runScripts:'outside-only',url:'https://loopforge.example.invalid'});
  const w=dom.window;
  Object.assign(w,{
+  lfT:(zh,en)=>zh,
   state:{data:{runs:[]}},
   escapeHTML:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
   safeURL:raw=>{try{const u=new URL(raw);return ['http:','https:'].includes(u.protocol)?u.href:'#'}catch{return '#'}},

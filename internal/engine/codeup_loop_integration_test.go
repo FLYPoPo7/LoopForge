@@ -25,7 +25,7 @@ import (
 // Only the Codeup API is simulated. No model, real account or remote write is
 // used. All Git writes go to this test's private bare repository.
 func TestCodeupLOOPGateAndDeliveryWithRealGit(t *testing.T) {
-	for _, scenario := range []string{"verified", "no-mr", "permission-denied", "unpushed", "changed-after-gate", "dirty-after-gate", "no-work-then-change", "rotate-token-after-gate", "root-checkout", "uncommitted-before-gate", "api-branch-mismatch", "manual-no-mr"} {
+	for _, scenario := range []string{"verified", "conditional-route", "no-mr", "permission-denied", "unpushed", "changed-after-gate", "dirty-after-gate", "no-work-then-change", "rotate-token-after-gate", "root-checkout", "uncommitted-before-gate", "api-branch-mismatch", "manual-no-mr"} {
 		t.Run(scenario, func(t *testing.T) { runCodeupLOOPIntegration(t, scenario) })
 	}
 }
@@ -60,7 +60,7 @@ func runCodeupLOOPIntegration(t *testing.T, scenario string) {
 	git(root, "clone", "-q", bare, seed)
 	git(seed, "commit", "--allow-empty", "-qm", "baseline")
 	git(seed, "push", "-q", "origin", "main")
-	successful := scenario == "verified" || scenario == "rotate-token-after-gate" || scenario == "root-checkout"
+	successful := scenario == "conditional-route" || scenario == "verified" || scenario == "rotate-token-after-gate" || scenario == "root-checkout"
 	var expectedGitToken atomic.Value
 	expectedGitToken.Store("fake-loop-token")
 	var rotated atomic.Bool
@@ -102,6 +102,15 @@ func runCodeupLOOPIntegration(t *testing.T, scenario string) {
 		{ID: "implement", Name: "Implement", Type: "script", ScriptLanguage: "shell", ExecutionScope: domain.ExecutionScopeRepositories, Script: `git -c user.name=fixture -c user.email=fixture@example.invalid commit --allow-empty -m work && git push origin "HEAD:$AGENTFLOW_WORK_BRANCH"`, MaxAttempts: 1},
 		{ID: "mr", Name: "MR", Type: "agent", AgentID: "codeup-mr", ExecutorID: "mock", MaxAttempts: 1},
 	}, Edges: []domain.WorkflowEdge{{ID: "next", Source: "implement", Target: "mr", When: "success"}}}
+	if scenario == "conditional-route" {
+		role, _ := st.Agent("codeup-mr")
+		role.Prompt += "\n[[mock:route=deliver]]"
+		if err := st.PutAgent(role); err != nil {
+			t.Fatal(err)
+		}
+		wf.Nodes = append(wf.Nodes, domain.WorkflowNode{ID: "deliver", Type: "script", Script: "echo delivered", MaxAttempts: 1}, domain.WorkflowNode{ID: "skip", Type: "script", Script: "exit 99", MaxAttempts: 1})
+		wf.Edges = append(wf.Edges, domain.WorkflowEdge{ID: "deliver", Source: "mr", Target: "deliver", Condition: &domain.WorkflowCondition{Type: "route", Values: []string{"deliver"}}}, domain.WorkflowEdge{ID: "skip", Source: "mr", Target: "skip", Condition: &domain.WorkflowCondition{Type: "route", Values: []string{"skip"}}})
+	}
 	if scenario == "root-checkout" {
 		wf.Nodes[0].Script += ` && mkdir -p .agentflow && printf '{}' > .agentflow/fixture-control.json`
 	}
@@ -267,6 +276,12 @@ func runCodeupLOOPIntegration(t *testing.T, scenario string) {
 	issue, _ := st.Issue("CU-04")
 	if len(issue.DeliveryMRList()) != 1 || issue.DeliveryMRList()[0].SourceBranch != rc.WorkBranch {
 		t.Fatalf("LOOP delivery missing: %+v", issue)
+	}
+	if scenario == "conditional-route" {
+		nr := run.Nodes["mr"]
+		if nr.RouteDecision == nil || !routeEdgeSelected(nr.RouteDecision, wf.Edges[1], 1) || nr.CodeupMRVerification == nil || !nr.CodeupMRVerification.Passed || run.Nodes["deliver"].Status != "succeeded" || run.Nodes["skip"].Status != "skipped" || run.Nodes["skip"].SkipReason == "" || run.Nodes["skip"].Attempt != 0 {
+			t.Fatalf("routing overwrote Codeup evidence or executed skipped branch: %+v", run.Nodes)
+		}
 	}
 	if scenario == "rotate-token-after-gate" && rotatedGitReads.Load() == 0 {
 		t.Fatal("completion never read Git with the refreshed credential")

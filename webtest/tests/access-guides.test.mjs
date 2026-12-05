@@ -57,7 +57,7 @@ test('token management renders CLI-agnostic MCP prompt, standing setup card, and
   assert.match(body.textContent, /访问密钥已创建/);
   assert.match(body.textContent, /我的访问密钥/);
   assert.doesNotMatch(body.textContent, /Token/);
-  assert.match(body.textContent, /连接 LoopForge 平台 MCP/);
+  assert.match(body.textContent, /连接 CtcHarness 平台 MCP/);
   assert.match(body.querySelector('[data-copy-mcp-prompt]').textContent, /复制 MCP 接入提示词/);
   assert.equal(body.querySelector('[data-revealed-client]'), null, 'CLI picker must not be rendered');
   assert.equal(body.querySelector('.token-client-picker'), null, 'client selector must not be rendered');

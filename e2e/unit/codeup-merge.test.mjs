@@ -12,7 +12,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function harness(){
  const dom=new JSDOM('<!doctype html><body></body>',{runScripts:'outside-only',url:'https://loopforge.example.invalid'}),w=dom.window;
  const requests=[],toasts=[];let confirmation=true,post=async()=>({review:{...review,state:'merged',canMerge:false},merged:true,deliverySynced:true,message:'MR 已合入',issue:{id:'i',status:'done'}}),get=async()=>({review:structuredClone(review),repositoryName:'repo',actorId:2});
- Object.assign(w,{escapeHTML:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),deliveryMRList:i=>i.deliveryMrs||[],state:{data:{issues:[{id:'i',canEdit:true,status:'in_review'}]},issueDetailData:{issue:{id:'i',canEdit:true,status:'in_review'}}},toast:(...args)=>toasts.push(args),afConfirm:async()=>confirmation,renderIssues:()=>{},renderIssueDetailTab:()=>{},api:async(path,options)=>{requests.push({path,options});return options?.method==='POST'?post(JSON.parse(options.body)):get()}});
+ Object.assign(w,{lfT:(zh,en)=>zh,escapeHTML:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),deliveryMRList:i=>i.deliveryMrs||[],state:{data:{issues:[{id:'i',canEdit:true,status:'in_review'}]},issueDetailData:{issue:{id:'i',canEdit:true,status:'in_review'}}},toast:(...args)=>toasts.push(args),afConfirm:async()=>confirmation,renderIssues:()=>{},renderIssueDetailTab:()=>{},api:async(path,options)=>{requests.push({path,options});return options?.method==='POST'?post(JSON.parse(options.body)):get()}});
  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')};
  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'))};
  w.eval(adapter);w.eval(code);
@@ -66,5 +66,35 @@ test('repeated activation while the confirmation is pending submits only once',a
   assert.equal(h.requests.filter(x=>x.options?.method==='POST').length,0);
   grant(true);await tick();await tick();
   assert.equal(h.requests.filter(x=>x.options?.method==='POST').length,1);
+ }finally{h.close()}
+});
+
+test('English MR review uses shared translation and protects remote data',async()=>{
+ const h=harness();try{
+  h.w.lfT=(zh,en)=>en;
+  h.get(async()=>({review:{...review,title:'默认',description:'保存',sourceBranch:'工作台',commits:[{id:review.sourceCommit,title:'取消'}],diffs:[{newPath:'保存',diff:'+默认'}]},repositoryName:'默认',actorId:2}));
+  await h.open();
+  assert.equal(h.q('dialog').hasAttribute('data-i18n-skip'),true);
+  assert.equal(h.q('h2').textContent,'默认');
+  assert.equal(h.q('[data-codeup-submit]').textContent,'Merge MR');
+  assert.match(h.q('.codeup-merge-body').textContent,/Changed files \(1\)/);
+  assert.match(h.q('.codeup-merge-body').textContent,/Codeup requirements passed/);
+  assert.match(h.w.LoopForgeCodeupMerge.button({id:'i'},mr,0),/data-i18n-skip.*Review MR/);
+ }finally{h.close()}
+});
+test('Escape in MR review does not reach the underlying drawer shortcut',async()=>{
+ const h=harness();try{
+  await h.open();let backgroundEscapes=0;
+  h.w.document.addEventListener('keydown',e=>{if(e.key==='Escape')backgroundEscapes++});
+  h.q('[data-codeup-close]').dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  assert.equal(backgroundEscapes,0);
+ }finally{h.close()}
+});
+
+test('generic upstream service errors still tell the user to refresh before retrying',async()=>{
+ const h=harness();try{
+  h.w.lfT=(zh,en)=>en;await h.open();h.ack();h.post(async()=>{throw Error('The required service is unavailable. Try again in a moment.')});
+  await h.merge();assert.equal(h.q('[data-codeup-submit]').disabled,true);
+  assert.match(h.q('[role="status"]').textContent,/^Merge result unconfirmed\. Refresh first\./);
  }finally{h.close()}
 });
