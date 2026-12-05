@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -85,9 +86,41 @@ func TestProtocolAdaptersCoverNativeFrames(t *testing.T) {
 	}
 }
 
+func TestCodexCommandUsesShellNameAcrossPhases(t *testing.T) {
+	var events []domain.TelemetryEvent
+	observer := NewProtocolObserver(domain.ExecutorDefinition{Kind: "codex", Protocol: "jsonl"}, func(e domain.TelemetryEvent) {
+		events = append(events, e)
+	})
+	for _, frame := range []string{
+		`{"type":"item.started","item":{"type":"command_execution","id":"c","command":"cat notes.txt"}}`,
+		`{"type":"item.updated","item":{"type":"command_execution","id":"c","command":"cat notes.txt"}}`,
+		`{"type":"item.completed","item":{"type":"command_execution","id":"c","command":"cat notes.txt","exit_code":1,"aggregated_output":"missing file"}}`,
+	} {
+		observer.Handle(domain.TelemetryEvent{Name: "process.stdout", Message: frame})
+	}
+	if len(events) != 3 {
+		t.Fatalf("got %d events, want 3", len(events))
+	}
+	for i, event := range events {
+		if event.Tool == nil || event.Tool.Name != "Shell" || event.Tool.CallID != "c" {
+			t.Fatalf("event %d tool = %+v", i, event.Tool)
+		}
+		if event.Attributes["command"] != "cat notes.txt" {
+			t.Fatalf("event %d attributes = %+v", i, event.Attributes)
+		}
+		if event.Phase == "finish" {
+			if event.Tool.Command != "cat notes.txt" || event.Tool.Success == nil || *event.Tool.Success || event.Message != "Shell 失败: missing file" {
+				t.Fatalf("finish = %+v", event)
+			}
+		} else if event.Tool.Success != nil || event.Message != "Shell cat notes.txt" {
+			t.Fatalf("%s = %+v", event.Phase, event)
+		}
+	}
+}
+
 func TestProtocolHelpersAndMetadata(t *testing.T) {
 	spec := ObservabilitySpec()
-	if spec.Version == "" || len(spec.Adapters) != 5 {
+	if spec.Version == "" || len(spec.Adapters) != 4 {
 		t.Fatalf("spec=%+v", spec)
 	}
 	metrics := usageMetrics(domain.TokenUsage{InputTokens: 1, OutputTokens: 2, CacheReadTokens: 3, CacheWriteTokens: 4, ReasoningTokens: 5, CostUSD: 1.25})
@@ -364,8 +397,12 @@ func TestProcessSandboxPathsProfilesAndCommands(t *testing.T) {
 	if _, err := sb.command(context.Background(), CommandSpec{Argv: []string{"true"}}, nil); err == nil {
 		t.Fatal("unknown driver accepted")
 	}
-	if _, err := createSeatbelt("x", workspace, domain.SandboxProfile{}, SandboxRequirements{}); err == nil {
-		t.Fatal("seatbelt unexpectedly available on linux")
+	foreignSandbox := createSeatbelt
+	if goruntime.GOOS == "darwin" {
+		foreignSandbox = createBwrap
+	}
+	if _, err := foreignSandbox("x", workspace, domain.SandboxProfile{}, SandboxRequirements{}); err == nil {
+		t.Fatal("sandbox for a different operating system unexpectedly available")
 	}
 }
 

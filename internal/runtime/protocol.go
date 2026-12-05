@@ -41,8 +41,8 @@ type protocolAdapter struct {
 	tools              map[string]*toolUseBuf
 	currentToolID      string
 	translate          func(string) []string
+	codexWorkflow      bool
 	codeBuddyStream    *codeBuddyBackgroundStream
-	codexStream        *codexSOPStream
 }
 
 // ProtocolObserver normalizes process output from a remotely executed Agent
@@ -81,7 +81,7 @@ func (o *ProtocolObserver) Finalize(success bool) {
 		return
 	}
 	o.adapter.finishCodeBuddyStream()
-	o.adapter.finishCodexStream()
+	o.adapter.finishCodexWorkflow()
 	if o.adapter.Finished() {
 		return
 	}
@@ -94,17 +94,24 @@ func (o *ProtocolObserver) Finalize(success bool) {
 	o.adapter.emit(domain.TelemetryEvent{Category: "lifecycle", Name: "agent.completed", Phase: "finish", Level: level, Message: message})
 }
 
-// SOPResultError preserves a protocol failure when the command exits
+// CodeBuddySOPResultError preserves a protocol failure when the command exits
 // on EOF or when the Runner has to stop it after the output drain.
-func (o *ProtocolObserver) SOPResultError() error {
-	if o != nil && o.adapter != nil && o.adapter.codexStream != nil {
-		o.adapter.finishCodexStream()
-		if o.adapter.Failed() {
-			return executorReportedError(o.adapter.Result(), "")
-		}
-	}
+func (o *ProtocolObserver) CodeBuddySOPResultError() error {
 	if o == nil || o.adapter == nil || o.adapter.codeBuddyStream == nil || !o.adapter.Failed() {
 		return nil
+	}
+	return executorReportedError(o.adapter.Result(), "")
+}
+
+func (o *ProtocolObserver) SOPResultError() error {
+	if o != nil && o.adapter != nil {
+		o.adapter.finishCodexWorkflow()
+	}
+	if o == nil || o.adapter == nil || !o.adapter.Failed() {
+		return nil
+	}
+	if isMaxTurnsBudget(o.adapter.Result(), "", nil) {
+		return ErrMaxTurns
 	}
 	return executorReportedError(o.adapter.Result(), "")
 }
@@ -164,7 +171,6 @@ func ObservabilitySpec() domain.ObservabilitySpec {
 		MetricConventions: map[string]string{"tokens": "count", "cost": "USD", "duration": "ms", "calls": "count"},
 		Adapters: []domain.AdapterDescriptor{
 			{ID: "anthropic-stream-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"claude-code", "codebuddy"}, NativeProtocols: []string{"stream-json"}, Capabilities: []string{"session", "model", "reasoning", "output-delta", "tool-lifecycle", "token-usage", "cache-usage", "cost", "duration"}, RawEventPolicy: "discard-after-normalization"},
-			{ID: "codex-app-server-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"codex"}, NativeProtocols: []string{"jsonrpc"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "codex-jsonl-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"codex"}, NativeProtocols: []string{"jsonl"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "agent-cli-stream-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: append([]string(nil), AgentCLIKinds...), NativeProtocols: []string{"stream-json", "jsonl"}, Capabilities: []string{"session", "reasoning", "output", "tool-lifecycle", "token-usage", "cache-usage"}, RawEventPolicy: "discard-after-normalization"},
 			{ID: "generic-json-v1", SpecVersion: domain.ObservabilitySpecVersion, ExecutorKinds: []string{"custom"}, NativeProtocols: []string{"jsonl", "stream-json"}, Capabilities: []string{"lifecycle", "message", "extensible-metrics"}, RawEventPolicy: "sanitized-attributes-only"},
@@ -230,7 +236,19 @@ func (a *protocolAdapter) snapshotPreGateCitedOutput() {
 
 func isSubmitGateToolName(name string) bool {
 	name = strings.TrimSpace(name)
-	return name == "submit_gate_result" || strings.HasSuffix(name, "__submit_gate_result")
+	if name == "submit_gate_result" {
+		return true
+	}
+	for _, sep := range []string{"__", ":", "/", ".", "_"} {
+		suffix := sep + "submit_gate_result"
+		if strings.HasSuffix(name, suffix) {
+			prefix := strings.TrimRight(strings.TrimSuffix(name, suffix), "_:/. ")
+			if prefix != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *protocolAdapter) emit(event domain.TelemetryEvent) {
@@ -258,11 +276,7 @@ func (a *protocolAdapter) emit(event domain.TelemetryEvent) {
 }
 
 func (a *protocolAdapter) Handle(event domain.TelemetryEvent) {
-	if a.codexStream != nil && event.Name == "process.stdout" {
-		a.codexStream.handle(event.Message)
-		return
-	}
-	if event.Name != "process.stdout" || (a.ex.Protocol != "stream-json" && a.ex.Protocol != "jsonl") {
+	if event.Name != "process.stdout" || (a.ex.Protocol != "stream-json" && a.ex.Protocol != "jsonl" && a.parser != protocolCodex) {
 		a.emit(event)
 		return
 	}
@@ -424,7 +438,12 @@ func (a *protocolAdapter) handleAnthropicEvent(event map[string]any, sessionID, 
 		delta, _ := event["delta"].(map[string]any)
 		switch stringValue(delta["type"]) {
 		case "thinking_delta":
-			a.reasoningBuf.WriteString(stringValue(delta["thinking"]))
+			text := stringValue(delta["thinking"])
+			if a.ex.Kind == AgentCLIDeepSeek {
+				a.emit(domain.TelemetryEvent{Category: "reasoning", Name: "agent.reasoning", Phase: "progress", Message: text, SessionID: sessionID, ParentID: parentID})
+			} else {
+				a.reasoningBuf.WriteString(text)
+			}
 		case "input_json_delta":
 			a.appendToolJSON(stringValue(delta["partial_json"]))
 			// Accumulate in memory only; emit once on content_block_stop.
@@ -460,14 +479,14 @@ func (a *protocolAdapter) handleCodexJSON(raw map[string]any) {
 	case "turn.started":
 		a.emit(domain.TelemetryEvent{Category: "model", Name: "model.request", Phase: "start", Message: "model generation started", SessionID: session})
 	case "turn.completed":
+		a.completeCodexWorkflow("", false)
 		usage := tokenUsage(raw["usage"])
 		a.emit(domain.TelemetryEvent{Category: "usage", Name: "usage.final", Phase: "finish", Message: "final model usage", SessionID: session, Usage: &usage})
 		a.emit(domain.TelemetryEvent{Category: "model", Name: "model.request", Phase: "finish", Message: "model generation finished", SessionID: session})
 	case "turn.failed":
-		message := stringValue(raw["message"])
-		if message == "" {
-			message = "codex turn failed"
-		}
+		failure, _ := raw["error"].(map[string]any)
+		message := firstNonEmpty(stringValue(failure["message"]), stringValue(raw["message"]), "codex turn failed")
+		a.completeCodexWorkflow(message, true)
 		a.emit(domain.TelemetryEvent{Category: "error", Name: "model.error", Phase: "finish", Level: "error", Message: message, SessionID: session, Error: &domain.ErrorObservation{Type: "provider", Message: message}})
 	case "item.started", "item.completed", "item.updated":
 		item, _ := raw["item"].(map[string]any)
@@ -482,8 +501,12 @@ func (a *protocolAdapter) handleCodexJSON(raw map[string]any) {
 		switch itemType {
 		case "command_execution", "mcp_tool_call", "tool_call":
 			name := stringValue(item["command"])
-			if name == "" {
-				name = stringValue(item["name"])
+			var shellCommand string
+			if itemType == "command_execution" {
+				shellCommand = name
+				name = "Shell"
+			} else {
+				name = firstNonEmpty(name, stringValue(item["name"]), stringValue(item["tool"]))
 			}
 			if isSubmitGateToolName(name) {
 				a.snapshotPreGateCitedOutput()
@@ -495,8 +518,16 @@ func (a *protocolAdapter) handleCodexJSON(raw map[string]any) {
 				msg = summarizeToolResult(name, !success, out)
 			}
 			e := domain.TelemetryEvent{Category: "tool", Name: "tool.call", Phase: phase, Message: msg, SessionID: session, ToolCallID: id, Attributes: map[string]any{"status": item["status"], "exitCode": item["exit_code"]}}
+			if shellCommand != "" {
+				// Every command is now named Shell. Keep a short copy of the
+				// command as the call target, like Claude's Bash input, so tool
+				// traces still tell different commands apart.
+				e.Attributes["command"] = clipToolMsg(shellCommand)
+			}
 			if phase == "finish" {
-				e.Tool = &domain.ToolObservation{Name: name, Operation: itemType, CallID: id, Success: &success}
+				e.Tool = &domain.ToolObservation{Name: name, Command: shellCommand, Operation: itemType, CallID: id, Success: &success}
+			} else if itemType == "command_execution" {
+				e.Tool = &domain.ToolObservation{Name: name, Operation: e.Name, CallID: id}
 			}
 			a.emit(e)
 		case "agent_message":

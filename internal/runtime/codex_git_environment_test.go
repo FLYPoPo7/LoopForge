@@ -95,7 +95,7 @@ func TestCodexSOPGitBindingWiresTheShellAfterCredentials(t *testing.T) {
 		case "other-provider":
 			c.Provider = "codebuddy"
 		case "non-sop":
-			c.codexSOP = nil
+			c.codexWorkflow = false
 		}
 		if !slices.Equal(c.Argv, WithCodexGitEnvironment(c).Argv) {
 			t.Fatalf("changed %s", variant)

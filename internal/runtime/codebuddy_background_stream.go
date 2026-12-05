@@ -46,19 +46,20 @@ func newCodeBuddyBackgroundStream(input *os.File) *codeBuddyBackgroundStream {
 // that consumes its stdout. The caller closes the pipe after execution, even
 // if startup fails or the process exits without a result.
 func (o *ProtocolObserver) OpenSOPInput(command CommandSpec) (CommandSpec, func(), error) {
-	if len(command.codeBuddySOPInput) == 0 && command.codexSOP == nil {
+	if o != nil && o.adapter != nil {
+		o.adapter.codexWorkflow = command.codexWorkflow
+	}
+	if len(command.codeBuddySOPInput) == 0 {
 		return command, func() {}, nil
 	}
 	if o == nil || o.adapter == nil {
-		return command, nil, fmt.Errorf("SOP stdin requires a protocol observer")
+		return command, nil, fmt.Errorf("CodeBuddy SOP stdin requires a protocol observer")
 	}
 	return o.adapter.openSOPInput(command)
 }
 
 func (a *protocolAdapter) openSOPInput(command CommandSpec) (CommandSpec, func(), error) {
-	if command.codexSOP != nil {
-		return a.openCodexSOPInput(command)
-	}
+	a.codexWorkflow = command.codexWorkflow
 	if len(command.codeBuddySOPInput) == 0 {
 		return command, func() {}, nil
 	}
@@ -221,17 +222,38 @@ func (s *codeBuddyBackgroundStream) updateTaskLocked(raw map[string]any, id stri
 	}
 }
 
-// SOPDrainDeadline signals when a Runner can stop a streamed SOP
+// CodeBuddySOPDrainDeadline signals when a Runner can stop a CodeBuddy SOP
 // process that is still alive after EOF and the usual trailing output drain.
 // Other Runner processes retain their existing lifetime.
-func (o *ProtocolObserver) SOPDrainDeadline(ctx context.Context) <-chan struct{} {
-	if o == nil || o.adapter == nil || (o.adapter.codeBuddyStream == nil && o.adapter.codexStream == nil) {
+func (o *ProtocolObserver) CodeBuddySOPDrainDeadline(ctx context.Context) <-chan struct{} {
+	if o == nil || o.adapter == nil || o.adapter.codeBuddyStream == nil {
 		return nil
 	}
-	drained := o.adapter.Completed()
+	drained := o.adapter.codeBuddyStream.drained
 	stop := make(chan struct{})
 	go func() {
 		if waitForProcessTerminalDrain(ctx, drained, nil) {
+			close(stop)
+		}
+	}()
+	return stop
+}
+
+// SOPDrainDeadline signals when a Runner can stop any SOP executor process
+// that remains alive after emitting its terminal protocol result. CodeBuddy
+// waits for its background-task stream to drain; other CLIs wait on the
+// adapter's terminal completion signal.
+func (o *ProtocolObserver) SOPDrainDeadline(ctx context.Context) <-chan struct{} {
+	if o == nil || o.adapter == nil {
+		return nil
+	}
+	terminal := o.adapter.Completed()
+	if o.adapter.codeBuddyStream != nil {
+		terminal = o.adapter.codeBuddyStream.drained
+	}
+	stop := make(chan struct{})
+	go func() {
+		if waitForProcessTerminalDrain(ctx, terminal, nil) {
 			close(stop)
 		}
 	}()

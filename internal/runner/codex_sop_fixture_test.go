@@ -13,7 +13,7 @@ for line in sys.stdin:
         assert request["params"]["clientInfo"]["name"]=="agentflow"
         emit({"id":request["id"],"result":{"userAgent":"fixture"}})
     elif method in ("thread/start","thread/resume"):
-        emit({"id":request["id"],"result":{"thread":{"id":"fixture-thread"}}})
+        emit({"id":request["id"],"result":{"thread":{"id":"fixture-thread"},"approvalsReviewer":"user","approvalPolicy":{"granular":{}}}})
     elif method=="turn/start":
         emit({"id":request["id"],"result":{"turn":{"id":"fixture-turn"}}})
         emit({"method":"item/completed","params":{"threadId":"fixture-thread","turnId":"fixture-turn","item":{"type":"agentMessage","text":"fixture-authenticated"}}})

@@ -12,7 +12,7 @@ import (
 // relay. Only names go on argv: the relay capability and credentials remain
 // in the existing command-lifetime environment/relay, never in CLI config.
 func WithCodexGitEnvironment(command CommandSpec) CommandSpec {
-	if command.Provider != "codex" || command.codexSOP == nil || !slices.Contains(command.CredentialBindings, BindGit) || len(command.Argv) < 2 {
+	if command.Provider != "codex" || !command.codexWorkflow || !slices.Contains(command.CredentialBindings, BindGit) || len(command.Argv) < 2 {
 		return command
 	}
 	names := []string{"PATH", "SHELL", "TMPDIR", "TEMP", "TMP", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "USER"}
