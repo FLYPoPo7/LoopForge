@@ -695,6 +695,13 @@ exec sleep 30
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	e, id := checkpointFixture(t)
+	// This fixture supplies a fake host Chromium. Freeze the native test
+	// sandbox rather than inheriting the platform's default Docker profile.
+	run, _ := e.repo.RunState(id)
+	run.WorkflowSnapshot.SandboxProfileID = repo.TestNativeSandboxID
+	if err := e.repo.PutRun(run); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_, _ = runtime.HandleBrowser(context.Background(), id, domain.BrowserRequest{Operation: "stop"})
 		_ = e.releaseRunEnvironment(id, true)
